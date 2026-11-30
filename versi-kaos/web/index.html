@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Guntingan: desain kaos dari pola ke 3D</title>
+<meta name="description" content="Taruh desain di potongan pola kaos ukuran asli, lihat langsung di kaos 3D, lalu unduh file cetak 300 DPI.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5 1 1 3.5 2.5 7 4 6.5V15h8V6.5L13.5 7 15 3.5 11 1a3 3 0 0 1-6 0z' fill='%231c1f22'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo+Black&family=Bebas+Neue&family=Caveat+Brush&family=DM+Serif+Display&family=Rubik+Mono+One&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-view="stage">
+<header class="top">
+  <h1 class="mark"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M5 1 1 3.5 2.5 7 4 6.5V15h8V6.5L13.5 7 15 3.5 11 1a3 3 0 0 1-6 0z"/></svg>Guntingan</h1>
+  <input id="name" class="name" aria-label="Nama desain" maxlength="60">
+  <div class="pop"><button id="file" class="btn ghost" aria-expanded="false" aria-controls="m-file">Berkas</button>
+    <div id="m-file" class="menu" hidden><button id="f-new">Lembar kosong</button><button id="f-open">Buka proyek…</button><button id="f-save">Simpan proyek</button><button id="f-demo">Muat contoh</button></div></div>
+  <span class="grow"></span>
+  <button id="undo" class="btn ico ghost" data-ic="undo" aria-label="Urungkan" title="Urungkan (Ctrl+Z)"></button>
+  <button id="redo" class="btn ico ghost" data-ic="redo" aria-label="Ulangi" title="Ulangi (Ctrl+Y)"></button>
+  <div class="pop"><button id="export" class="btn primary" aria-expanded="false" aria-controls="m-export">Ekspor</button>
+    <div id="m-export" class="menu right" hidden><button id="x-photo">Foto 3D, PNG</button><button id="x-alpha">Foto 3D, latar transparan</button><button id="x-zip">File cetak dan spesifikasi, ZIP</button></div></div>
+</header>
+<main class="work">
+  <section id="pane-sheet" class="pane" aria-label="Lembar pola">
+    <div class="bar">
+      <button id="add-image" class="btn" data-ic="image">Gambar</button>
+      <button id="add-text" class="btn" data-ic="text">Teks</button>
+      <div class="pop"><button id="add-motif" class="btn" data-ic="motif" aria-expanded="false" aria-controls="m-motif">Motif</button><div id="m-motif" class="menu tiles" hidden></div></div>
+      <div class="pop"><button id="add-shape" class="btn" data-ic="shape" aria-expanded="false" aria-controls="m-shape">Bentuk</button><div id="m-shape" class="menu" hidden></div></div>
+      <span class="grow"></span>
+      <select id="unit" class="inp" aria-label="Satuan"><option>cm</option><option>mm</option><option>in</option></select>
+    </div>
+    <div class="fill"><canvas id="sheet" aria-label="Potongan pola. Seret desain untuk memindahkan."></canvas>
+      <div class="float"><button id="zout" class="btn ico ghost" data-ic="minus" aria-label="Perkecil"></button><span id="zoom" class="num"></span><button id="zin" class="btn ico ghost" data-ic="plus" aria-label="Perbesar"></button><button id="zfit" class="btn ico ghost" data-ic="fit" aria-label="Paskan layar" title="Paskan layar"></button></div>
+      <p class="dropnote">Lepas gambar di sini</p></div>
+  </section>
+  <section id="pane-stage" class="pane" aria-label="Pratinjau 3D">
+    <div class="bar"><select id="model" class="inp" aria-label="Model kaos"></select><span class="grow"></span>
+      <button id="vfront" class="btn ghost">Depan</button><button id="vside" class="btn ghost">Samping</button><button id="vback" class="btn ghost">Belakang</button></div>
+    <div class="fill" id="stage">
+      <div class="float"><button id="reset" class="btn ghost" data-ic="reset">Atur ulang</button><button id="spin" class="btn ghost" data-ic="spin" aria-pressed="false">Putar</button><button id="snap" class="btn ico ghost" data-ic="camera" aria-label="Simpan foto" title="Simpan foto"></button></div></div>
+  </section>
+  <aside id="panel" class="pane panel" aria-label="Properti"></aside>
+</main>
+<nav class="tabs" aria-label="Tampilan"><button data-tab="sheet" aria-pressed="false">Pola</button><button data-tab="stage" aria-pressed="true">3D</button><button data-tab="panel" aria-pressed="false">Properti</button></nav>
+<div id="toast" role="status" hidden></div>
+<input id="pick" type="file" accept="image/*" multiple hidden><input id="pickp" type="file" accept=".json,application/json" hidden>
+<script src="app.js"></script>
+</body>
+</html>
