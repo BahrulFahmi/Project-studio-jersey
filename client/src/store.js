@@ -18,7 +18,7 @@ export function useDefaults(which) { if (which === 'factory') try { localStorage
 export function fresh(empty = false) {
   const L = 75, mk = o => ({ id: uid(), type: 'text', rot: 0, opacity: 100, visible: true, font: 'Big Shoulders Display', color: '#ffffff', x: 0, w: 10, ...o });
   doc.state = {
-    v: 4, title: empty ? 'Desain baru' : 'Jersey Kota Tua', model: 'pendek', collar: 'v', size: 'M', unit: 'cm', colors: { body: '#1c3fae', sleeve: '#12245f', collar: '#f5c518', trim: '#12245f' }, skins: {}, tip: { ...TIP }, player: { name: 'RAKA', number: '10' }, ...defaults(),
+    v: 4, title: empty ? 'Desain baru' : 'Jersey Kota Tua', model: 'pendek', collar: 'v', size: 'M', unit: 'cm', colors: { body: '#1c3fae', sleeve: '#12245f', collar: '#f5c518', trim: '#12245f', rib: '#151a24' }, skins: {}, tip: { ...TIP }, player: { name: 'RAKA', number: '10' }, ...defaults(),
     roster: empty ? [] : [{ id: uid(), name: 'RAKA', number: '10', size: 'L' }, { id: uid(), name: 'DIMAS', number: '7', size: 'M' }, { id: uid(), name: 'YOGA', number: '1', size: 'XL' }],
     layers: [
       ...(empty ? [] : [mk({ name: 'Nama tim', text: 'KOTA TUA', piece: 'front', y: L - 27, h: 6.5 })]),
@@ -57,7 +57,7 @@ export async function openProject(id) { const p = JSON.parse(await kv('readonly'
 export const deleteProject = id => kv('readwrite', s => s.delete('p:' + id));
 export const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 export function validBundle(b) { const s = b?.state; return !!(s && (s.v === 3 || s.v === 4) && PRODUCTS[s.model] && SIZES.includes(s.size) && Array.isArray(s.layers) && Array.isArray(s.roster) && s.colors && s.skins && s.fabric && s.scene && s.player && s.layers.every(l => PIECES.includes(l.piece))); }
-function upgrade(s) { const f = factory(); for (const k of Object.keys(f)) s[k] = { ...f[k], ...s[k] }; s.v = 4; s.collar = COLLARS[s.collar] ? s.collar : s.model === 'basket' ? 'o' : 'v'; if (!collarsFor(s.model).includes(s.collar)) s.collar = 'v'; s.colors.trim ||= s.colors.sleeve; s.tip ||= { ...TIP }; return s; }
+function upgrade(s) { const f = factory(); for (const k of Object.keys(f)) s[k] = { ...f[k], ...s[k] }; s.v = 4; s.collar = COLLARS[s.collar] ? s.collar : s.model === 'basket' ? 'o' : 'v'; if (!collarsFor(s.model).includes(s.collar)) s.collar = 'v'; s.colors.trim ||= s.colors.sleeve; s.colors.rib ||= s.colors.collar; s.tip ||= { ...TIP }; return s; }
 export async function open(b) {
   if (!validBundle(b)) throw new Error('File proyek tidak dikenali.');
   for (const [k, src] of b.assets || []) { if (!/^data:image\//.test(src)) continue; try { assets.set(k, { src, img: await loadImg(src) }); } catch { /* skip unreadable image */ } }

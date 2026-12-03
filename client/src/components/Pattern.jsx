@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStudio, S, change, toast } from '../store.js';
-import { model, pieceName, canDesign, collarPieces, PIECES } from '../engine/sheet.js';
+import { model, pieceName, canDesign, collarPieces, livePieces, PIECES } from '../engine/sheet.js';
 import { paintSkin, path2d } from '../engine/skin.js';
 import { importPattern, applyPattern } from '../engine/importer.js';
 import { Btn, Check } from '../ui.jsx';
@@ -22,7 +22,7 @@ function Thumb({ piece }) {
 function Assign({ data, onClose }) {
   const [pieces, setPieces] = useState(data.pieces), body = data.pieces.some(p => p.role === 'front' || p.role === 'back'), [clear, setClear] = useState(body), [hide, setHide] = useState(body), ref = useRef(null);
   useEffect(() => { ref.current.showModal(); }, []);
-  const roles = [...(model().sleeveless ? ROLES.slice(0, 2) : ROLES), ...collarPieces()];
+  const roles = [...(model().sleeveless ? ROLES.slice(0, 2) : ROLES), ...livePieces().filter(n => canDesign(n) && !ROLES.includes(n))];
   const pick = (id, role) => setPieces(ps => ps.map(p => p.id === id ? { ...p, role } : role && p.role === role ? { ...p, role: '' } : p));
   const ok = () => {
     const use = pieces.filter(p => roles.includes(p.role)); if (!use.length) return toast('Pilih bagian jersey untuk minimal satu potongan.');

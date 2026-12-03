@@ -50,9 +50,12 @@ async function pixels(asset, opacity = 1) {
 }
 
 export async function writeCdr({ w, h, items }, assets, preview) {
+  const S0 = { fill: 0 };
   const T = structuredClone((await import('./cdrTemplate.json')).default), root = T.root, doc = kid(root, 'doc '), filt = kid(doc, 'filt')[1], clpt = kid(doc, 'clpt')[1], bmpt = kid(root, 'bmpt')[1], P = T.proto;
+  filt.forEach(f => { const r = kid(f, 'fild'); if (r) S0.fill = Math.max(S0.fill, view(bytes(r)).getUint32(0, true)); });
   const page = root[1].filter(k => k[0] === 'page')[1], layer = kid(page, 'gobj')[1].filter(k => k[0] === 'layr')[3];
-  const S = { uid: 0x100, usdn: 0x7000, clip: 0, fill: 1000, fills: new Map(), bmp: 0, imgs: new Map(), lost: new Set() };
+  // New fills take the ids right after the template's own, as CorelDRAW numbers them.
+  const S = { uid: 0x100, usdn: 0x7000, clip: 0, fill: S0.fill, fills: new Map(), bmp: 0, imgs: new Map(), lost: new Set() };
   const fillId = c => { if (!S.fills.has(c)) { const f = clone(P.fild), n = kid(f, 'fild'), u = bytes(n).slice(), d = view(u), [r, g, b] = rgbOf(c); d.setUint32(0, ++S.fill, true); u.set([b, g, r, 0], 35); n[1] = u; filt.push(f); S.fills.set(c, S.fill); } return S.fills.get(c); };
   const box = (n, [x0, y0, x1, y1]) => { set(n, 'spid', guid()); set(n, 'bbox', i32(x0 * 1e4, y1 * 1e4, x1 * 1e4, y0 * 1e4)); set(n, 'obbx', i32(x0 * 1e4, y1 * 1e4, x1 * 1e4, y0 * 1e4, x0 * 1e4, y1 * 1e4, x1 * 1e4, y0 * 1e4)); if (kid(n, 'usdn')) set(n, 'usdn', u32(++S.usdn)); };
   async function picture(it) {

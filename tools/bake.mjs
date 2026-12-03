@@ -10,6 +10,8 @@ const MODELS = {
   pendek: { name: 'Lengan pendek', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 44.99, sl: 28, theta: 38, own: true },
   basket: { name: 'Jersey Basket', W: 55, L: 77, nw: 9.5, nf: 14, nb: 4.5, sw: 17, drop: 2.8, arm: 28, sl: 1.9, theta: 32, sleeveless: true },
   panjang: { name: 'Lengan panjang', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 26, sl: 64, theta: 46, own: true },
+  // Jacket: long sleeve body with a standing collar, a full-length zip, a rib waistband and rib cuffs.
+  jaket: { name: 'Jaket', W: 60.55, L: 72, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 27, sl: 57, theta: 46, own: true, jacket: true },
 };
 
 const bez = (a, b, c, d, n = 60) => Array.from({ length: n + 1 }, (_, i) => {
@@ -61,6 +63,12 @@ function pieces(m, neck) {
   out.front = { hem: rest.hem, pSide: rest.pSide, pArm: rest.pArm, pSh: rest.pSh, neckP: nk.slice(0, i + 1), neckN: nk.slice(i), nSh: rest.nSh, nArm: rest.nArm, nSide: rest.nSide };
   const f = plen(nk) / 2 * .97, b2 = plen(back.neck) / 2 * .97, sw = f + b2, h = neck === "polo" ? 2.9 : 3.8, t = sw * .94;
   out.stand = { bL: [[-sw, 0], [-b2, 0]], bB: [[-b2, 0], [b2, 0]], bR: [[b2, 0], [sw, 0]], pEnd: [[sw, 0], [t, h]], top: [[t, h], [-t, h]], nEnd: [[-t, h], [-sw, 0]] };
+  if (m.jacket) {
+    const { hem, ...fr } = out.front; out.front = { hemN: [[-w, 0], [0, 0]], hemP: [[0, 0], [w, 0]], ...fr };
+    const f2 = w * .9, b3 = w * .9, T = f2 + b3, H = 6.5, c = hw * .88, C = 7;
+    out.waist = { bottom: [[-T, 0], [T, 0]], pEnd: [[T, 0], [T, H]], tR: [[T, H], [b3, H]], tB: [[b3, H], [-b3, H]], tL: [[-b3, H], [-T, H]], nEnd: [[-T, H], [-T, 0]] };
+    out.cuffL = out.cuffR = { bottom: [[-c, 0], [c, 0]], pUn: [[c, 0], [c, C]], top: [[c, C], [-c, C]], nUn: [[-c, C], [-c, 0]] };
+  }
   if (neck === 'polo') out.leaf = { low: [[-t * 1.17 - 1.6, -.6], [-t * .7, 0], [t * .7, 0], [t * 1.17 + 1.6, -.6]], pEnd: [[t * 1.17 + 1.6, -.6], [t, 6.6]], top: [[t, 6.6], [-t, 6.6]], nEnd: [[-t, 6.6], [-t * 1.17 - 1.6, -.6]] };
   return out;
 }
@@ -77,7 +85,8 @@ const NECK = {
   rib: [['front', 'neck', 'ribF', 'bottom'], ['back', 'neck', 'ribB', 'bottom'], ['ribF', 'pEnd', 'ribB', 'nEnd'], ['ribF', 'nEnd', 'ribB', 'pEnd']],
   stand: [['front', 'neckN', 'stand', 'bR'], ['front', 'neckP', 'stand', 'bL'], ['back', 'neck', 'stand', 'bB'], ['stand', 'pEnd', 'stand', 'nEnd']],
 };
-const seamsOf = neck => [...SEAMS, ...(neck === 'o' || neck === 'v' ? NECK.rib : NECK.stand), ...(neck === 'polo' ? [['leaf', 'top', 'stand', 'top', true]] : [])];
+const JACKET = [['front', 'hemN', 'waist', 'tR'], ['front', 'hemP', 'waist', 'tL'], ['back', 'hem', 'waist', 'tB'], ['waist', 'pEnd', 'waist', 'nEnd'], ['sleeveL', 'hem', 'cuffL', 'top'], ['sleeveR', 'hem', 'cuffR', 'top'], ['cuffL', 'pUn', 'cuffL', 'nUn'], ['cuffR', 'pUn', 'cuffR', 'nUn']];
+const seamsOf = (neck, m) => [...(m.jacket ? JACKET : []), ...SEAMS, ...(neck === 'o' || neck === 'v' ? NECK.rib : NECK.stand), ...(neck === 'polo' ? [['leaf', 'top', 'stand', 'top', true]] : [])];
 
 function inside(poly, x, y) {
   let c = false;
@@ -116,7 +125,7 @@ function makeBody(theta) {
 }
 
 function bake(key, m, neck) {
-  const SEAMS = seamsOf(neck), P = pieces(m, neck), names = Object.keys(P), n = {};
+  const SEAMS = seamsOf(neck, m), P = pieces(m, neck), names = Object.keys(P), n = {};
   const cnt = (p, e) => Math.max(2, Math.round(plen(P[p][e]) / H));
   for (const [a, ea, b, eb] of SEAMS) n[a + ea] = n[b + eb] = Math.max(2, Math.round((plen(P[a][ea]) + plen(P[b][eb])) / 2 / H));
   const V = [], T = [], edgeIdx = {}, info = {};
@@ -155,12 +164,15 @@ function bake(key, m, neck) {
       const hb = Math.max(...P.stand.bR.map(q => q[0])), hS = P.stand.top[0][1], k = v.p === 'leaf', a = u / hb * Math.PI * (k ? .86 : .99), drop = (1 - Math.cos(a)) / 2 * 5;
       const r = k ? 9.6 + (6.6 - w) * .75 : 9 - w * .15;
       x = -Math.sin(a) * r; z = -Math.cos(a) * r; y = shY + 1 + (k ? hS + .5 - (6.6 - w) * .6 : w) - drop;
+    } else if (v.p === 'waist') {
+      const T = P.waist.bottom[1][0], a = u / T * Math.PI * .99;
+      x = -Math.sin(a) * 31; z = -Math.cos(a) * 19.5; y = shY - m.L + w - 6.5 - .3;
     } else if (v.p.startsWith('rib')) {
       const s = v.p === 'ribF' ? 1 : -1, hb = info[v.p].box[2], a = u / hb * Math.PI / 2;
       x = s * Math.sin(a) * 9; z = s * Math.cos(a) * 9; y = shY + 1 + w - (s > 0 ? 5 * Math.cos(a) : 0);
     } else {
-      const s = v.p === 'sleeveL' ? 1 : -1, along = m.sl - w; // distance from cap top
-      const r = (m.sleeveless ? m.bicep / 6 : 9) - (m.sl > 40 ? along * .05 : 0), a = u / (m.bicep / 2) * Math.PI * .95;
+      const cuff = v.p.startsWith('cuff'), s = v.p === 'sleeveL' || v.p === 'cuffL' ? 1 : -1, along = cuff ? m.sl + 7 - w : m.sl - w; // distance from cap top
+      const r = cuff ? 4.6 : (m.sleeveless ? m.bicep / 6 : 9) - (m.sl > 40 ? along * .05 : 0), a = u / (cuff ? P.cuffL.bottom[1][0] : m.bicep / 2) * Math.PI * .95;
       // a = 0 faces up and outward, perpendicular to the arm axis
       const dx = Math.sin(th), dy = -Math.cos(th), nx = Math.cos(th), ny = Math.sin(th);
       const back = s > 0 ? Math.sin(a) : -Math.sin(a);
@@ -262,5 +274,6 @@ function bake(key, m, neck) {
   return { name: m.name, sleeveless: !!m.sleeveless, W: m.W, L: m.L, sl: m.sl, hem: m.hem, pieces: info, pos: b64(pos), uv: b64(uv), idx: b64(idx), weld: b64(weld) };
 }
 const [key, neck] = (process.argv[2] || '').split('-');
+if (MODELS[key]?.jacket && neck !== 'stand') throw new Error('jaket memakai kerah berdiri: node tools/bake.mjs jaket-stand');
 if (!MODELS[key] || !['o', 'v', 'polo', 'stand'].includes(neck)) throw new Error('usage: node tools/bake.mjs pendek|panjang|basket - o|v|polo|stand, for example pendek-o');
 fs.writeFileSync(`client/src/engine/models/${key}-${neck}.json`, JSON.stringify({ ...bake(key, MODELS[key], neck), neck }));

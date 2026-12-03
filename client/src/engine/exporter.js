@@ -1,5 +1,5 @@
 // Sublimation print files per size and per player, a spec sheet, and a minimal ZIP writer (store only).
-import { doc, model, layout, regrade, fitPlayerText, livePieces, pieceName, COLLARS, paintPiece, tracePiece, bounds, layerOffsets, layerLabel, SIZES } from './sheet.js';
+import { halvesOf, doc, model, layout, regrade, fitPlayerText, livePieces, pieceName, COLLARS, paintPiece, tracePiece, bounds, layerOffsets, layerLabel, SIZES } from './sheet.js';
 
 const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 const crc = b => { let c = ~0; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; };
@@ -24,12 +24,24 @@ export function zip(files, type = 'application/zip') {
 export const f1 = n => (Math.round(n * 10) / 10).toFixed(1);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'jersey';
-export function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }
+// Asks where to save when the browser allows it (Chrome, Edge); otherwise the file goes to the Downloads folder.
+// The picker only opens right after a click, so long exports fall back to Downloads.
+export async function download(blob, name) {
+  const tell = where => window.dispatchEvent(new CustomEvent('jersey-saved', { detail: { name, where } }));
+  if (window.showSaveFilePicker && navigator.userActivation?.isActive !== false) {
+    try {
+      const ext = name.slice(name.lastIndexOf('.')), h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: ext.slice(1).toUpperCase(), accept: { [blob.type || 'application/octet-stream']: [ext] } }] });
+      const w = await h.createWritable(); await w.write(blob); await w.close(); tell('picked'); return 'picked';
+    } catch (e) { if (e.name === 'AbortError') { tell('cancelled'); return 'cancelled'; } }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  tell('downloads'); return 'downloads';
+}
 export const toBlob = (cv, type = 'image/png', q) => new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('kanvas terlalu besar untuk browser ini')), type, q));
 
 const BLEED = 1;
-async function panelPng(n, dpi) {
-  const b = model().pieces[n].box, k = dpi / 2.54, cv = document.createElement('canvas'); cv.width = Math.round((b[2] - b[0] + 2 * BLEED) * k); cv.height = Math.round((b[3] - b[1] + 2 * BLEED) * k);
+async function panelPng(n, dpi, side = 0) {
+  const f = model().pieces[n].box, b = side < 0 ? [f[0], f[1], 0, f[3]] : side > 0 ? [0, f[1], f[2], f[3]] : f, k = dpi / 2.54, cv = document.createElement('canvas'); cv.width = Math.round((b[2] - b[0] + 2 * BLEED) * k); cv.height = Math.round((b[3] - b[1] + 2 * BLEED) * k);
   const c = cv.getContext('2d'); c.setTransform(k, 0, 0, k, (BLEED - b[0]) * k, (b[3] + BLEED) * k); paintPiece(c, n, { bleed: BLEED, stitch: 0 });
   const data = await withDpi(await toBlob(cv), dpi); cv.width = cv.height = 0; return data;
 }
@@ -58,7 +70,10 @@ export async function buildZip(dpi, mockups, progress) {
   // Painting is synchronous and reads doc.state; PNG encoding runs in parallel, a few panels at a time.
   const wait = new Set(); let step = 0; const jobs = [];
   const put = async (name, n) => {
-    const job = panelPng(n, dpi).then(d => { files.push([name, d]); progress(step++ / (list.length * livePieces().length + players.length * 2)); }).finally(() => wait.delete(job));
+    const halves = halvesOf(n); if (halves) { for (const h of halves) await put1(name.replace(/^(.*\/)?[^/_]+/, `$1${slug(h.name)}`), n, h.side); return; } return put1(name, n, 0);
+  };
+  const put1 = async (name, n, side) => {
+    const job = panelPng(n, dpi, side).then(d => { files.push([name, d]); progress(step++ / (list.length * livePieces().length + players.length * 2)); }).finally(() => wait.delete(job));
     wait.add(job); jobs.push(job); if (wait.size >= 4) await Promise.race(wait);
   };
   try {

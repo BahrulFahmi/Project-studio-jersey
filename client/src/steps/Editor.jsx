@@ -58,6 +58,7 @@ function Fabric() {
   return <Sect title="Warna kain">
     <Swatches label="Badan" value={c.body} onLive={set('body')} />
     {!basket && <Swatches label="Lengan" value={c.sleeve} onLive={set('sleeve')} />}
+    {model().jacket && <Swatches label="Rib pinggang dan manset" value={c.rib || c.collar} onLive={set('rib')} />}
     {(neck === 'polo' || neck === 'stand') && <Swatches label={neck === 'polo' ? 'Plaket kancing' : 'Resleting'} value={c.trim} onLive={set('trim')} />}
     <div className="row-field field"><span>Jenis warna</span><Seg label="Jenis warna" options={[[false, 'Polos'], [true, 'Gradasi']]} value={!!f.grad} onPick={v => put('grad')(v ? '#12245f' : '')} /></div>
     {f.grad && <><Swatches label="Warna gradasi" value={f.grad} onLive={live('grad')} /><Toggle label="Balik arah" checked={f.gradFlip} onChange={put('gradFlip')} /></>}

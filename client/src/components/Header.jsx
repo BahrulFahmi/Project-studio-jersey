@@ -12,7 +12,12 @@ export default function Header() {
   useStudio(); const s = S(), h = can(), bar = useRef(null), pick = useRef(null), [work, setWork] = useState('');
   const run = async (t, f) => { setWork(t); await new Promise(r => setTimeout(r, 70)); try { await f(p => { if (bar.current) bar.current.style.width = p * 100 + '%'; }); } catch (e) { toast('Gagal: ' + (e.message || 'coba lagi')); } setWork(''); };
   const snap = () => run('Merender foto…', async () => { download(await toBlob(await getView().shot(1600, 2000, { passes: 8 })), name() + '.png'); toast('Foto 3D tersimpan.'); });
-  const save = async () => { try { const t = document.createElement('canvas'); t.width = 200; t.height = 200; t.getContext('2d').drawImage(await getView().shot(400, 400, { az: .3, bg: '#e3e6ed' }), 0, 0, 200, 200); await saveProject(t.toDataURL('image/jpeg', .8)); toast('Proyek tersimpan di browser ini.'); } catch { toast('Browser menolak penyimpanan. Pakai Simpan ke file.'); } };
+  // Saves a project file on the computer first (the save dialog needs the click), then keeps a copy in the project list.
+  const save = async () => {
+    const where = await download(new Blob([JSON.stringify(bundle())], { type: 'application/json' }), name() + '.jersey.json');
+    try { const t = document.createElement('canvas'); t.width = 200; t.height = 200; t.getContext('2d').drawImage(await getView().shot(400, 400, { az: .3, bg: '#e3e6ed' }), 0, 0, 200, 200); await saveProject(t.toDataURL('image/jpeg', .8)); } catch { /* the file on the computer is the copy that matters */ }
+    if (where === 'cancelled') toast('Tidak disimpan ke komputer. Salinan tetap ada di Proyek Anda.');
+  };
   const png = () => run('Menyiapkan PNG…', async () => { const { sheetCanvas } = await import('../engine/vector.js'); for (const dpi of [150, 100, 72]) try { const b = await toBlob(sheetCanvas(dpi / 2.54)); download(new Blob([await withDpi(b, dpi)], { type: 'image/png' }), `${name()}-${dpi}dpi.png`); return toast(`Pola tersimpan, ${dpi} DPI.`); } catch { /* try a smaller size */ } throw new Error('pola terlalu besar untuk browser ini'); });
   const svg = () => run('Menyiapkan SVG…', async () => { const { toSvg } = await import('../engine/vector.js'); download(await toSvg(), name() + '.svg'); toast('Pola tersimpan.'); });
   const cdr = () => run('Menyiapkan CDR…', async () => {
@@ -33,7 +38,7 @@ export default function Header() {
     {design ? <div className="acts-top">
       <IconBtn n="help" label="Bantuan dan pintasan" onClick={() => setUi({ dialog: 'help' })} />
       <IconBtn n="undo" label="Urungkan (Ctrl+Z)" disabled={!h.undo} onClick={goUndo} /><IconBtn n="redo" label="Ulangi (Ctrl+Shift+Z)" disabled={!h.redo} onClick={goRedo} />
-      <IconBtn n="file" label="Desain baru" onClick={async () => { await newDesign(); toast('Lembar baru siap.'); }} /><IconBtn n="folder" label="Proyek Anda" onClick={() => setUi({ dialog: 'files' })} /><IconBtn n="save" label="Simpan proyek" onClick={save} />
+      <IconBtn n="file" label="Desain baru" onClick={async () => { await newDesign(); toast('Lembar baru siap.'); }} /><IconBtn n="folder" label="Proyek Anda" onClick={() => setUi({ dialog: 'files' })} /><IconBtn n="save" label="Simpan proyek ke komputer" onClick={save} />
       <Btn onClick={snap}>Foto 3D</Btn>
       <Menu right className="exports" button={p => <button type="button" className="btn" {...p}>Ekspor <Icon n="down" s={14} /></button>}>
         {item('Render katalog', 'Foto halus untuk toko dan iklan', () => setUi({ dialog: 'render' }))}

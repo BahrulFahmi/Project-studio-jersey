@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useStudio, ui, boot, commit, goUndo, goRedo, removeLayer, duplicate, selected, edit, setUi, addFiles } from './store.js';
+import { toast, useStudio, ui, boot, commit, goUndo, goRedo, removeLayer, duplicate, selected, edit, setUi, addFiles } from './store.js';
 import { FONTS, doc, fitText } from './engine/sheet.js';
 import { getView } from './engine/view3d.js';
 import Header from './components/Header.jsx';
@@ -33,8 +33,10 @@ export default function App() {
     const paste = e => { const f = [...(e.clipboardData?.files || [])]; if (f.length && ui.step === 'desain') addFiles(f); };
     hash();
     Promise.allSettled(FONTS.map(([f, , w]) => document.fonts.load(`${w} 40px "${f}"`))).then(boot).then(() => { doc.state.layers.forEach(l => l.type !== 'text' && fitText(l)); });
+    const saved = e => { const { name, where } = e.detail; if (where === 'picked') toast(`${name} tersimpan.`); else if (where === 'downloads') toast(`${name} tersimpan di folder Unduhan (Downloads).`); };
+    addEventListener('jersey-saved', saved);
     addEventListener('popstate', hash); addEventListener('hashchange', hash); addEventListener('keydown', onKey); addEventListener('paste', paste);
-    return () => { removeEventListener('popstate', hash); removeEventListener('hashchange', hash); removeEventListener('keydown', onKey); removeEventListener('paste', paste); };
+    return () => { removeEventListener('jersey-saved', saved); removeEventListener('popstate', hash); removeEventListener('hashchange', hash); removeEventListener('keydown', onKey); removeEventListener('paste', paste); };
   }, []);
   useEffect(() => { if (ui.ready && ui.step === 'desain') getView().sync(); }, [v]);
   if (!ui.ready) return <p className="loading">Menyiapkan jersey…</p>;

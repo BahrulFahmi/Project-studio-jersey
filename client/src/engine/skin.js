@@ -14,6 +14,7 @@ export function path2d(item) {
   return paths.get(item);
 }
 function paintItem(c, it) {
+  if (it.t === 'g') { const [a, b, cc, d, e, f] = it.m; c.save(); c.transform(a, -b, -cc, d, e, -f); it.kids.forEach(k => paintItem(c, k)); c.restore(); return; }
   if (it.t === 'i') { const a = assets.get(it.asset); if (a?.img?.complete && a.img.naturalWidth) c.drawImage(a.img, it.x, -it.y - it.h, it.w, it.h); return; }
   const p = path2d(it);
   if (it.f) { c.fillStyle = it.f; c.fill(p, 'evenodd'); } else if (it.s && it.sw > 0) { c.strokeStyle = it.s; c.lineWidth = it.sw; c.stroke(p); }

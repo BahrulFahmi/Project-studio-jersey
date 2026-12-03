@@ -4,13 +4,14 @@ import { paintSkin } from './skin.js';
 const files = import.meta.glob('./models/*.json');
 export const RAW = {};
 export const COLLARS = { o: { name: 'O-Neck', neck: 'o' }, v: { name: 'V-Neck', neck: 'v' }, silang: { name: 'V-Neck silang', neck: 'v' }, polo: { name: 'Polo', neck: 'polo' }, sanghai: { name: 'Sanghai zipper', neck: 'stand' } };
-export const PRODUCTS = { pendek: { name: 'Lengan pendek' }, panjang: { name: 'Lengan panjang' }, basket: { name: 'Basket' } };
-export const collarsFor = key => Object.keys(COLLARS).filter(c => key !== 'basket' || COLLARS[c].neck === 'o' || COLLARS[c].neck === 'v');
+export const PRODUCTS = { pendek: { name: 'Lengan pendek' }, panjang: { name: 'Lengan panjang' }, basket: { name: 'Basket' }, jaket: { name: 'Jaket' } };
+// A jacket always has a standing collar with a zip; a basketball jersey has an open neck.
+export const collarsFor = key => key === 'jaket' ? ['sanghai'] : Object.keys(COLLARS).filter(c => key !== 'basket' || COLLARS[c].neck === 'o' || COLLARS[c].neck === 'v');
 export const rawKey = (key, collar) => `${key}-${COLLARS[collar].neck}`;
 export async function loadModel(key, collar) { const id = rawKey(key, collar); if (!RAW[id]) RAW[id] = (await files[`./models/${id}.json`]()).default; return RAW[id]; }
 export const SIZES = ['S', 'M', 'L', 'XL', 'XXL', '3XL'];
 const grade = s => { const k = SIZES.indexOf(s) - 1; return [1 + k * .037, 1 + k * .028]; }; // the base pattern is size M
-const PIECE_NAME = { front: 'Depan', back: 'Belakang', sleeveR: 'Lengan kanan', sleeveL: 'Lengan kiri', ribF: 'Kerah depan', ribB: 'Kerah belakang', stand: 'Kaki kerah', leaf: 'Daun kerah' };
+const PIECE_NAME = { front: 'Depan', back: 'Belakang', sleeveR: 'Lengan kanan', sleeveL: 'Lengan kiri', ribF: 'Kerah depan', ribB: 'Kerah belakang', stand: 'Kaki kerah', leaf: 'Daun kerah', waist: 'Rib pinggang', cuffR: 'Rib manset kanan', cuffL: 'Rib manset kiri' };
 export const PIECES = Object.keys(PIECE_NAME);
 export const livePieces = () => Object.keys(layout().at);
 export const pieceName = n => model().sleeveless && n.startsWith('sleeve') ? (n === 'sleeveR' ? 'List lengan kanan' : 'List lengan kiri') : PIECE_NAME[n];
@@ -19,7 +20,8 @@ export const isCollar = neckTrim;
 // Every piece takes artwork except the thin armhole binding of the basketball jersey.
 export const canDesign = n => !(model().sleeveless && n.startsWith('sleeve'));
 export const collarPieces = () => Object.keys(model().pieces).filter(neckTrim);
-export const isTrim = n => neckTrim(n) || (model().sleeveless && n.startsWith('sleeve'));
+export const isBand = n => n === 'waist' || n.startsWith('cuff');
+export const isTrim = n => neckTrim(n) || isBand(n) || (model().sleeveless && n.startsWith('sleeve'));
 export const FONTS = [['Big Shoulders Display', 'Big Shoulders (jersey)', 900], ['Instrument Sans', 'Instrument Sans', 700], ['Anton', 'Anton', 400], ['Bebas Neue', 'Bebas Neue', 400], ['Oswald', 'Oswald', 700], ['Russo One', 'Russo One', 400], ['Archivo Black', 'Archivo Black', 400], ['Rubik Mono One', 'Rubik Mono', 400], ['Permanent Marker', 'Permanent Marker', 400]];
 export const fontWeight = f => FONTS.find(x => x[0] === f)?.[2] || 700;
 export const SHAPES = { kotak: 'Kotak', lingkaran: 'Lingkaran', segitiga: 'Segitiga', bintang: 'Bintang', garis: 'Garis', perisai: 'Perisai' };
@@ -31,16 +33,25 @@ export function modelOf(key, size, collar) {
   const rk = rawKey(key, collar), id = rk + size; if (cache.has(id)) return cache.get(id);
   const raw = RAW[rk], [kx, ky] = grade(size), pieces = {};
   for (const [n, p] of Object.entries(raw.pieces)) {
-    const rib = neckTrim(n), bind = raw.sleeveless && n.startsWith('sleeve'), sx = bind ? ky : kx, sy = rib || bind ? 1 : ky;
+    const rib = neckTrim(n) || isBand(n), bind = raw.sleeveless && n.startsWith('sleeve'), sx = bind ? ky : kx, sy = rib || bind ? 1 : ky;
     pieces[n] = { v0: p.v0, vn: p.vn, sx, sy, outline: p.outline.map(([x, y]) => [x * sx, y * sy]), box: [p.box[0] * sx, p.box[1] * sy, p.box[2] * sx, p.box[3] * sy] };
   }
-  const mid = pieces.front.outline.filter(([x, y]) => Math.abs(x) < .9 && y > raw.L * ky * .5), m = { key, rawKey: rk, raw, kx, ky, sleeveless: raw.sleeveless, name: PRODUCTS[key].name, size, W: raw.W * kx, L: raw.L * ky, sl: raw.sleeveless ? 0 : raw.sl * ky, pieces, neckY: Math.min(...mid.map(q => q[1])) };
+  const mid = pieces.front.outline.filter(([x, y]) => Math.abs(x) < .9 && y > raw.L * ky * .5), m = { key, rawKey: rk, raw, kx, ky, sleeveless: raw.sleeveless, name: PRODUCTS[key].name, size, W: raw.W * kx, L: raw.L * ky, sl: raw.sleeveless ? 0 : raw.sl * ky, pieces, jacket: !!raw.pieces.waist, neckY: Math.min(...mid.map(q => q[1])) };
   const g = 5, P = pieces, dim = n => [P[n].box[2] - P[n].box[0], P[n].box[3] - P[n].box[1]], at = {}, t = Object.keys(P).filter(neckTrim);
   const cw = Math.max(dim('front')[0], dim('sleeveL')[0]), slY = g + Math.max(...t.map(n => dim(n)[1])) + 8, bdY = slY + dim('sleeveL')[1] + 8;
   const put = (n, col, y) => { at[n] = [g + cw / 2 + col * (cw + g), y + P[n].box[3]]; };
   t.forEach((n, i) => put(n, i, g)); put('sleeveR', 0, slY); put('sleeveL', 1, slY); put('front', 0, bdY); put('back', 1, bdY);
-  m.layout = { w: cw * 2 + g * 3, h: bdY + dim('front')[1] + g, at };
+  let h = bdY + dim('front')[1] + g;
+  if (P.waist) { const y = h + 4; put('waist', 0, y); const cy = y + P.waist.box[3] - P.cuffR.box[3]; at.cuffR = [g + cw * 1.5 + g - dim('cuffR')[0] * .6, cy + P.cuffR.box[3] - P.cuffR.box[3]]; at.cuffL = [g + cw * 1.5 + g + dim('cuffL')[0] * .6, at.cuffR[1]]; at.cuffR[1] = at.cuffL[1] = y + P.cuffR.box[3]; h = y + Math.max(dim('waist')[1], dim('cuffR')[1]) + g; }
+  m.layout = { w: cw * 2 + g * 3, h, at };
   cache.set(id, m); return m;
+}
+// A jacket front is cut in two at the zip; the halves are moved apart on the production sheet.
+export const halvesOf = n => model().jacket && n === 'front' ? [{ side: -1, name: 'Depan kanan', shift: -1.5 }, { side: 1, name: 'Depan kiri', shift: 1.5 }] : null;
+export function halfPoly(poly, side) { // keeps the part of a closed outline on one side of x = 0
+  const out = [], inS = p => p[0] * side >= -1e-9;
+  for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; if (inS(a)) out.push(a); if (inS(a) !== inS(b)) { const t = a[0] / (a[0] - b[0]); out.push([0, a[1] + t * (b[1] - a[1])]); } }
+  return out;
 }
 export const model = () => modelOf(doc.state.model, doc.state.size, doc.state.collar);
 export const layout = () => model().layout;
@@ -126,12 +137,13 @@ export function paintLayers(c, n, inside = false) {
 }
 
 export function lum(hex) { const v = parseInt(hex.slice(1), 16), f = s => ((v >> s) & 255) / 255; return .3 * f(16) + .59 * f(8) + .11 * f(0); }
-export function colorOf(n) { const k = doc.state.colors; return !canDesign(n) ? k.collar : doc.state.skins?.[n]?.fill ? doc.state.skins[n].fill : neckTrim(n) ? k.collar : false ? doc.state.skins[n].fill : n.startsWith('sleeve') ? k.sleeve : k.body; }
+export function colorOf(n) { const k = doc.state.colors; return !canDesign(n) ? k.collar : isBand(n) ? k.rib || k.collar : doc.state.skins?.[n]?.fill ? doc.state.skins[n].fill : neckTrim(n) ? k.collar : false ? doc.state.skins[n].fill : n.startsWith('sleeve') ? k.sleeve : k.body; }
 export const inkFor = hex => lum(hex) > .45 ? '#151a24' : '#f4f5f7';
 // Stitching, ribbing, placket, buttons and zip are drawn on the fabric.
 function details(c, n, alpha) {
   const m = model(), b = m.pieces[n].box, kind = doc.state.collar; c.save();
-  if (n === 'front' && (kind === 'polo' || kind === 'sanghai')) {
+  if (n === 'front' && m.jacket) zip(c, 0, -m.neckY - 1, m.neckY + 1, inkFor(doc.state.colors.trim || doc.state.colors.collar));
+  else if (n === 'front' && (kind === 'polo' || kind === 'sanghai')) {
     const y0 = -m.neckY - 1, trim = doc.state.colors.trim || doc.state.colors.collar, ink = inkFor(trim);
     if (kind === 'polo') {
       c.fillStyle = trim; c.fillRect(-1.7, y0, 3.4, 15); c.globalAlpha = .55; c.strokeStyle = ink; c.lineWidth = .06; c.setLineDash([.3, .14]); c.strokeRect(-1.45, y0, 2.9, 14.7); c.setLineDash([]); c.globalAlpha = .8; c.lineWidth = .08; c.beginPath(); c.moveTo(1.7, y0); c.lineTo(1.7, y0 + 15); c.stroke();
@@ -140,6 +152,7 @@ function details(c, n, alpha) {
   }
   c.globalAlpha = alpha; c.strokeStyle = lum(colorOf(n)) > .35 ? '#000' : '#fff'; c.lineWidth = .07;
   if (n === 'leaf') { c.setLineDash([.3, .14]); c.beginPath(); c.moveTo(b[0], -b[1] - 1.1); c.lineTo(b[2], -b[1] - 1.1); c.stroke(); }
+  else if (n === 'waist') { c.globalAlpha = 1; for (const x of [b[0] + .3, b[2] - .3]) zip(c, x, -b[3], b[3], inkFor(colorOf(n))); c.globalAlpha = alpha * .45; c.beginPath(); for (let x = b[0]; x < b[2]; x += .36) { c.moveTo(x, -b[3]); c.lineTo(x, -b[1]); } c.stroke(); }
   else if (n === 'stand') { if (kind === 'sanghai') { c.globalAlpha = 1; for (const x of [b[0] + .3, b[2] - .3]) zip(c, x, -b[3], b[3], inkFor(colorOf(n))); } }
   else if (isTrim(n)) {
     c.globalAlpha = alpha * .45; c.beginPath(); for (let x = b[0]; x < b[2]; x += .36) { c.moveTo(x, -b[3]); c.lineTo(x, -b[1]); } c.stroke();

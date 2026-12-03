@@ -9,7 +9,7 @@ import bebas from '@fontsource/bebas-neue/files/bebas-neue-latin-400-normal.woff
 import oswald from '@fontsource/oswald/files/oswald-latin-700-normal.woff?url';
 import russo from '@fontsource/russo-one/files/russo-one-latin-400-normal.woff?url';
 import archivo from '@fontsource/archivo-black/files/archivo-black-latin-400-normal.woff?url';
-import { doc, model, layout, assets, livePieces, pieceName, isTrim, canDesign, collarLines, colorOf, layerOffsets, isText, textMetrics, paintPiece, tracePiece, shapePath, hasFx, pictureOf } from './sheet.js';
+import { halvesOf, halfPoly, doc, model, layout, assets, livePieces, pieceName, isTrim, canDesign, collarLines, colorOf, layerOffsets, isText, textMetrics, paintPiece, tracePiece, shapePath, hasFx, pictureOf } from './sheet.js';
 
 const URLS = { 'Big Shoulders Display': shoulders, 'Instrument Sans': instrument, 'Rubik Mono One': mono, 'Permanent Marker': marker, Anton: anton, 'Bebas Neue': bebas, Oswald: oswald, 'Russo One': russo, 'Archivo Black': archivo }, fonts = {};
 async function font(name) { const u = URLS[name] || instrument; return (fonts[u] ||= fetch(u).then(r => r.arrayBuffer()).then(b => opentype.parse(b))); }
@@ -35,16 +35,35 @@ async function baked(l) { // a picture with effects becomes its own asset for th
   if (!hasFx(l)) return l.asset; const cv = pictureOf(l), id = 'fx-' + l.id, src = cv.toDataURL('image/png'), img = new Image(); img.src = src; await img.decode(); assets.set(id, { src, img }); return id;
 }
 
+function inPoly(poly, x, y) {
+  let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; }
+  if (c) return true; // a point on the cut line counts as inside
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [ax, ay] = poly[j], [bx, by] = poly[i], dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); if (Math.hypot(x - ax - t * dx, y - ay - t * dy) < .3) return true; }
+  return false;
+}
+function within(it, poly) {
+  if (it.t === 'image') { const [p, q, r] = it.corners; return [p, q, r, [q[0] + r[0] - p[0], q[1] + r[1] - p[1]]].every(([x, y]) => inPoly(poly, x, y)); }
+  let px = 0, py = 0;
+  for (const [op, ...a] of it.d) {
+    if (op === 'C') { for (const t of [.25, .5, .75]) { const u = 1 - t, x = u * u * u * px + 3 * u * u * t * a[0] + 3 * u * t * t * a[2] + t * t * t * a[4], y = u * u * u * py + 3 * u * u * t * a[1] + 3 * u * t * t * a[3] + t * t * t * a[5]; if (!inPoly(poly, x, y)) return false; } }
+    if (a.length) { px = a.at(-2); py = a.at(-1); if (!inPoly(poly, px, py)) return false; }
+  }
+  return !it.kids || it.kids.every(k => within(k, poly));
+}
+
+function points(it) { if (it.t === 'image') { const [p, q, r] = it.corners; return [p, q, r, [q[0] + r[0] - p[0], q[1] + r[1] - p[1]]]; } const out = []; for (const [, ...a] of it.d) for (let i = 0; i < a.length; i += 2) out.push([a[i], a[i + 1]]); for (const k of it.kids || []) out.push(...points(k)); return out; }
+// An object that overlaps a half at all is clipped into it; an object wholly on the other half is left out.
+function touches(it, poly) { const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), pts = points(it), px = pts.map(p => p[0]), py = pts.map(p => p[1]); return Math.max(...px) > x0 && Math.min(...px) < x1 && Math.max(...py) > y0 && Math.min(...py) < y1; }
+
 export async function sheetObjects() {
   const L = layout(), m = model(), out = [];
   for (const n of livePieces()) {
     const [ox, oy] = L.at[n], b = m.pieces[n].box, mm = (u, v) => [(ox + u) * 10, (L.h - oy + v) * 10], poly = m.pieces[n].outline, kids = [], skin = doc.state.skins?.[n];
     if (skin && canDesign(n)) {
       const kx = (b[2] - b[0]) / skin.w, ky = (b[3] - b[1]) / skin.h, at = (x, y) => mm(b[0] + x * kx, b[1] + y * ky);
-      const conv = it => it.t === 'i' ? { t: 'image', asset: it.asset, corners: [at(it.x, it.y), at(it.x + it.w, it.y), at(it.x, it.y + it.h)] } : { t: 'path', d: mapPath(it.d, at), fill: it.f, kids: it.kids?.map(conv) };
-      if (skin.fill) kids.push({ t: 'path', d: rectPath(...mm(b[0], b[1]), ...mm(b[2], b[3])), fill: skin.fill });
+      const conv = (it, at) => it.t === 'g' ? it.kids.flatMap(k => [conv(k, (x, y) => at(it.m[0] * x + it.m[2] * y + it.m[4], it.m[1] * x + it.m[3] * y + it.m[5]))].flat()) : it.t === 'i' ? { t: 'image', asset: it.asset, corners: [at(it.x, it.y), at(it.x + it.w, it.y), at(it.x, it.y + it.h)] } : { t: 'path', d: mapPath(it.d, at), fill: it.f, kids: it.kids?.flatMap(k => [conv(k, at)].flat()) };
       // The outer wrapper has the piece's own shape, so its contents go straight into the piece.
-      for (const i of skin.items) { const c = conv(i); if (c.t === 'path' && c.kids && !c.fill) kids.push(...c.kids); else kids.push(c); }
+      for (const i of skin.items) for (const c of [conv(i, at)].flat()) { if (c.t === 'path' && c.kids && !c.fill) kids.push(...c.kids); else kids.push(c); }
     }
     for (const r of collarLines(n)) kids.push({ t: 'path', d: rectPath(...mm(r.x, r.y), ...mm(r.x + r.w, r.y + r.h)), fill: r.color });
     for (const l of doc.state.layers) if (l.visible) for (const dx of layerOffsets(l, n)) {
@@ -54,9 +73,18 @@ export async function sheetObjects() {
       else if (l.type === 'shape') kids.push({ t: 'path', d: mapPath(shapePath(l), (x, y) => at(x - l.w / 2, y - l.h / 2)), ...look });
       else if (l.type === 'image') kids.push({ t: 'image', asset: await baked(l), opacity: (l.opacity ?? 100) / 100, corners: [at(-l.w / 2, l.h / 2), at(l.w / 2, l.h / 2), at(-l.w / 2, -l.h / 2)] });
     }
-    out.push({ t: 'path', piece: n, name: pieceName(n), d: [...poly.map(([x, y], i) => [i ? 'L' : 'M', ...mm(x, y)]), ['Z']], fill: colorOf(n), stroke: '#333333', sw: .2, kids });
-    const [tx, ty] = mm(0, b[1]), l = { type: 'text', font: 'Instrument Sans', text: `SIZE ${m.size} ${pieceName(n).toUpperCase()}` }, [d, t] = await glyphs(l), h = isTrim(n) ? 8 : 12;
-    out.push({ t: 'path', label: n, d: mapPath(d, (x, y) => [tx + (x - t.w / 2) / 100 * h, ty - 2 - y / 100 * h]), fill: '#7f7f7f' });
+    // Each object stands on its own on top of the piece; only objects that run past the cut line stay clipped inside it.
+    const fill = colorOf(n);
+    for (const part of halvesOf(n) || [{ side: 0, name: pieceName(n), shift: 0 }]) {
+      const dx = part.shift * 10, move = it => it.t === 'image' ? { ...it, corners: it.corners.map(([x, y]) => [x + dx, y]) } : { ...it, d: mapPath(it.d, (x, y) => [x + dx, y]), kids: it.kids?.map(move) };
+      const shape = (part.side ? halfPoly(poly, part.side) : poly).map(([x, y]) => { const q = mm(x, y); return [q[0] + dx, q[1]]; }), pd = [...shape.map((p, i) => [i ? 'L' : 'M', ...p]), ['Z']], mine = kids.map(move);
+      const loose = mine.filter(k => within(k, shape)), cut = mine.filter(k => !within(k, shape) && (!part.side || touches(k, shape)));
+      out.push({ t: 'path', piece: n, name: part.name, d: pd, fill, stroke: '#333333', sw: .2 });
+      if (cut.length) out.push({ t: 'path', piece: n, name: part.name + ' isi', d: pd, fill, kids: cut });
+      out.push(...loose.map(k => ({ ...k, piece: n })));
+      const [tx, ty] = mm(part.side * (b[2] - b[0]) / 4, b[1]), l = { type: 'text', font: 'Instrument Sans', text: `SIZE ${m.size} ${part.name.toUpperCase()}` }, [d, t] = await glyphs(l), h = isTrim(n) ? 8 : 12;
+      out.push({ t: 'path', label: n, d: mapPath(d, (x, y) => [tx + dx + (x - t.w / 2) / 100 * h, ty - 2 - y / 100 * h]), fill: '#7f7f7f' });
+    }
   }
   return { w: L.w * 10, h: L.h * 10, items: out };
 }
@@ -78,7 +106,12 @@ export async function toSvg(only) {
 export function sheetCanvas(k, white = false) {
   const L = layout(), cv = document.createElement('canvas'); cv.width = Math.round(L.w * k); cv.height = Math.round(L.h * k); const c = cv.getContext('2d'); if (white) { c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height); }
   for (const [n, [x, y]] of Object.entries(L.at)) {
-    c.setTransform(k, 0, 0, k, x * k, y * k); paintPiece(c, n, { stitch: 0 }); tracePiece(c, n); c.strokeStyle = '#333'; c.lineWidth = Math.max(.05, 1 / k); c.stroke();
+    const b0 = model().pieces[n].box;
+    for (const part of halvesOf(n) || [{ side: 0, shift: 0 }]) {
+      c.setTransform(k, 0, 0, k, (x + part.shift) * k, y * k); c.save();
+      if (part.side) { c.beginPath(); c.rect(part.side < 0 ? b0[0] - 2 : 0, -b0[3] - 2, (b0[2] - b0[0]) / 2 + 2, b0[3] - b0[1] + 4); c.clip(); }
+      paintPiece(c, n, { stitch: 0 }); tracePiece(c, n); c.strokeStyle = '#333'; c.lineWidth = Math.max(.05, 1 / k); c.stroke(); if (part.side) { c.beginPath(); c.moveTo(0, -b0[3]); c.lineTo(0, -b0[1]); c.stroke(); } c.restore();
+    }
     const b = model().pieces[n].box; c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#7f7f7f'; c.textAlign = 'center'; c.textBaseline = 'top'; c.font = `700 ${Math.max(8, 1.2 * k)}px "Instrument Sans"`; c.fillText(`SIZE ${model().size} ${pieceName(n).toUpperCase()}`, x * k, (y - b[1] + .3) * k);
   }
   return cv;

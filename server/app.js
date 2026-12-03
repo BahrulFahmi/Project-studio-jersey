@@ -6,7 +6,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const MODELS = ['pendek', 'panjang', 'basket'], COLLARS = ['o', 'v', 'silang', 'polo', 'sanghai'], SIZES = ['S', 'M', 'L', 'XL', 'XXL', '3XL'];
+const MODELS = ['pendek', 'panjang', 'basket', 'jaket'], COLLARS = ['o', 'v', 'silang', 'polo', 'sanghai'], SIZES = ['S', 'M', 'L', 'XL', 'XXL', '3XL'];
 const str = (v, max) => typeof v === 'string' && v.length <= max;
 const HEAD = 'data:image/png;base64,';
 // Decodes a PNG data URL, or returns null when the content is not a PNG.

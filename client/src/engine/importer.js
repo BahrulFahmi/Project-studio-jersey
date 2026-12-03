@@ -1,6 +1,6 @@
 // Turns a PNG, SVG or CDR pattern sheet into separate pieces that can be assigned to the jersey.
 import { readCdr, apply } from './cdr.js';
-import { assets, collarPieces } from './sheet.js';
+import { assets, collarPieces, livePieces } from './sheet.js';
 import { uid, loadImg } from '../store.js';
 
 const LABEL = /kerah|depan|belakang|kanan|kiri|front|back|size|ukuran/i;
@@ -12,9 +12,37 @@ function guessFromText(t) {
   if (/belakang|punggung|back/i.test(t)) return 'back';
   return null;
 }
-// Fills any unassigned role: tall pieces are bodies, wide pieces are sleeves.
-function assign(pieces) {
-  const parts = collarPieces(); for (const p of pieces) if (['ribF', 'ribB', 'stand', 'leaf'].includes(p.role) && !parts.includes(p.role)) p.role = '';
+// Groups carry a transform in cm, y up: x' = a x + c y + e, y' = b x + d y + f.
+const group = (m, kids) => ({ t: 'g', m, kids });
+const mapPt = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+// A tall strip such as a jacket collar drawn upright is turned to lie along the piece.
+function turn(p) {
+  const m = [0, -1, 1, 0, 0, p.w];
+  p.skin = { w: p.h, h: p.w, fill: p.skin.fill, items: [group(m, p.skin.items)] };
+  p.layers = p.layers.map(l => { const [px, py] = mapPt(m, l.px, l.py); return { ...l, px, py, rot: (l.rot || 0) - 90 }; });
+  [p.w, p.h] = [p.h, p.w]; return p;
+}
+// Pieces cut apart in the file (a jacket front in two halves, a waistband in three) become one piece, left to right.
+function join(list) {
+  const out = list[0], h = Math.max(...list.map(p => p.h)); let x = 0; const items = [], layers = [];
+  for (const p of list) { items.push(group([1, 0, 0, 1, x, 0], p.skin.items)); layers.push(...p.layers.map(l => ({ ...l, px: l.px + x }))); x += p.w; }
+  return { ...out, w: x, h, real: list.every(p => p.real), skin: { w: x, h, fill: out.skin.fill, items }, layers, label: list.map(p => p.label).filter(Boolean).join(' + ') };
+}
+// Fills any unassigned role: tall pieces are bodies, wide pieces are sleeves, thin strips are collars and bands.
+function assign(input) {
+  const parts = collarPieces(), live = livePieces(), jacket = live.includes('waist'); let pieces = input;
+  for (const p of pieces) if (p.role && !live.includes(p.role)) p.role = ['ribF', 'ribB', 'stand', 'leaf'].includes(p.role) ? parts[0] || '' : '';
+  if (jacket) {
+    pieces.filter(p => p.h / p.w > 4).forEach(p => { turn(p); p.role ||= 'stand'; });
+    const area = p => p.w * p.h, tall = pieces.filter(p => !p.role && p.h > p.w).sort((a, b) => b.w - a.w);
+    const halves = tall.slice(1).filter(p => p.w < tall[0].w * .7 && p.h > tall[0].h * .85).slice(0, 2), fronts = pieces.filter(p => p.role === 'front');
+    const pair = fronts.length === 2 ? fronts : halves.length === 2 && !fronts.length ? halves : null;
+    if (pair) { pair.sort((a, b) => a.x - b.x); const f = join(pair); f.role = 'front'; pieces = [...pieces.filter(p => !pair.includes(p)), f]; }
+    const sleeves = pieces.filter(p => p.w >= p.h && p.w / p.h <= 4 && (!p.role || p.role.startsWith('sleeve'))).sort((a, b) => area(b) - area(a)), big = sleeves[0] ? area(sleeves[0]) : 0;
+    sleeves.filter(p => area(p) < big * .25).sort((a, b) => a.x - b.x).forEach((p, i) => { p.role = p.role === 'sleeveL' ? 'cuffL' : p.role === 'sleeveR' ? 'cuffR' : ['cuffR', 'cuffL'][i] || ''; });
+    const bands = pieces.filter(p => p.w / p.h > 4 && (!p.role || p.role === 'waist')).sort((a, b) => b.w - a.w);
+    if (bands.length) { const [mid, ...rest] = bands, ordered = rest.length ? [rest[0], mid, ...rest.slice(1)] : [mid], wb = ordered.length > 1 ? join(ordered) : mid; wb.role = 'waist'; pieces = [...pieces.filter(p => !bands.includes(p)), wb]; }
+  }
   const free = r => !pieces.some(p => p.role === r);
   const thin = p => p.w / p.h > 4; pieces.filter(p => !p.role && thin(p)).forEach(p => { p.role = parts.find(free) || ''; });
   const open = pieces.filter(p => !p.role && !thin(p)), tall = open.filter(p => p.h > p.w).sort((a, b) => b.neck - a.neck);
@@ -50,7 +78,7 @@ async function fromCdr(u8) {
     const role = mine.filter(i => i.t === 'text').map(i => guessFromText(i.text)).find(Boolean) || null;
     const art = conv(base); art.f = undefined; art.s = undefined;
     const mid = base.path.flatMap(([, ...a]) => a.length ? [a.slice(-2)] : []).filter(([x, y]) => Math.abs(x - (x0 + x1) / 2) < (x1 - x0) * .14 && y > (y0 + y1) / 2).map(p => p[1]);
-    pieces.push({ id: uid(), role, neck: mid.length ? (y1 - Math.min(...mid)) / (y1 - y0) : 0, w, h, label: mine.find(i => i.t === 'text' && guessFromText(i.text))?.text || '', real: true, skin: { w, h, fill: base.fill || '#ffffff', items: [...(art.kids?.length ? [art] : []), ...vec] }, layers });
+    pieces.push({ id: uid(), x: x0, role, neck: mid.length ? (y1 - Math.min(...mid)) / (y1 - y0) : 0, w, h, label: mine.find(i => i.t === 'text' && guessFromText(i.text))?.text || '', real: true, skin: { w, h, fill: base.fill || '#ffffff', items: [...(art.kids?.length ? [art] : []), ...vec] }, layers });
   }
   if (items.some(i => i.t === 'text')) warnings.push('Teks CDR masuk sebagai layer teks dengan font studio. Teks melengkung jadi lurus; ubah jadi kurva dulu bila harus persis.');
   return { pieces: assign(pieces), warnings };
@@ -82,7 +110,7 @@ async function fromImage(file) {
     const d = c.getImageData(0, 0, w, h); for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) { const o = (b * w + a) * 4; if (!solid(Math.floor((x + a) / s) + 1, Math.floor((y + b) / s) + 1)) d.data[o + 3] = 0; else if (d.data[o + 3] > 200) { const k = d.data[o] >> 3 << 10 | d.data[o + 1] >> 3 << 5 | d.data[o + 2] >> 3; const t = tally.get(k) || [0, o]; t[0]++; tally.set(k, t); } } c.putImageData(d, 0, 0);
     const best = [...tally.values()].sort((p, q) => q[0] - p[0])[0], fill = best ? '#' + [0, 1, 2].map(i => d.data[best[1] + i].toString(16).padStart(2, '0')).join('') : null;
     let neck = 0; const mx = w >> 1; while (neck < h && !d.data[(neck * w + mx) * 4 + 3]) neck++;
-    pieces.push({ id: uid(), role: null, neck: neck / h, w, h, label: '', real: false, skin: { w, h, fill, items: [{ t: 'i', asset: await addAsset(cv), x: 0, y: 0, w, h }] }, layers: [] });
+    pieces.push({ id: uid(), x, role: null, neck: neck / h, w, h, label: '', real: false, skin: { w, h, fill, items: [{ t: 'i', asset: await addAsset(cv), x: 0, y: 0, w, h }] }, layers: [] });
   }
   // A file named after one part, or a long strip such as a collar, is a single piece even when its artwork has white in it.
   const name = guessFromText(file.name);
