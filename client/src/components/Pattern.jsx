@@ -8,13 +8,20 @@ import { Btn, Check } from '../ui.jsx';
 const ROLES = ['front', 'back', 'sleeveR', 'sleeveL'];
 const cm = v => v.toFixed(1);
 
+// Fills the piece outline that clips the artwork; joined or turned pieces (jacket front halves, upright collar) keep theirs inside groups.
+function fillBase(c, items, fill) {
+  const first = items[0];
+  if (first?.t === 'g') { let any = false; for (const g of items) { if (g.t !== 'g') continue; const [a, b, cc, d, e, f] = g.m; c.save(); c.transform(a, -b, -cc, d, e, -f); any = fillBase(c, g.kids, fill) || any; c.restore(); } return any; }
+  if (!first?.kids) return false;
+  c.fillStyle = fill; c.fill(path2d(first), 'evenodd'); return true;
+}
 function Thumb({ piece }) {
   const ref = useRef(null);
   useEffect(() => {
     const cv = ref.current, c = cv.getContext('2d'), k = Math.min(cv.width / piece.w, cv.height / piece.h) * .92; c.clearRect(0, 0, cv.width, cv.height);
     c.translate((cv.width - piece.w * k) / 2, (cv.height + piece.h * k) / 2); c.scale(k, k);
-    const base = piece.real && piece.skin.items[0]; if (base?.kids) { c.fillStyle = piece.skin.fill; c.fill(path2d(base), 'evenodd'); }
-    paintSkin(c, { ...piece.skin, fill: base?.kids ? null : piece.skin.fill }, [0, 0, piece.w, piece.h]);
+    const based = piece.real && fillBase(c, piece.skin.items, piece.skin.fill);
+    paintSkin(c, { ...piece.skin, fill: based ? null : piece.skin.fill }, [0, 0, piece.w, piece.h]);
   }, [piece]);
   return <canvas ref={ref} width={200} height={160} />;
 }

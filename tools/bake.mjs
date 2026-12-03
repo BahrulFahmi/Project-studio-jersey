@@ -5,13 +5,15 @@ import fs from 'node:fs';
 
 const H = 1.25; // mesh spacing
 
+// theta is the arm angle from the body in the finished drape; with from, the pieces are sewn with the arms at that angle and then lowered.
+// fill and limb make the mannequin fuller; collar is the height of a standing collar in cm.
 const MODELS = {
   // Short sleeve: measured from the workshop's own CorelDRAW pattern, size M, front with V neck.
-  pendek: { name: 'Lengan pendek', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 44.99, sl: 28, theta: 38, own: true },
+  pendek: { name: 'Lengan pendek', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 44.99, sl: 28, theta: 16, from: 38, own: true },
   basket: { name: 'Jersey Basket', W: 55, L: 77, nw: 9.5, nf: 14, nb: 4.5, sw: 17, drop: 2.8, arm: 28, sl: 1.9, theta: 32, sleeveless: true },
-  panjang: { name: 'Lengan panjang', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 26, sl: 64, theta: 46, own: true },
+  panjang: { name: 'Lengan panjang', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 26, sl: 64, theta: 17, from: 46, own: true },
   // Jacket: long sleeve body with a standing collar, a full-length zip, a rib waistband and rib cuffs.
-  jaket: { name: 'Jaket', W: 60.55, L: 72, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 27, sl: 57, theta: 46, own: true, jacket: true },
+  jaket: { name: 'Jaket', W: 60.55, L: 72, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 27, sl: 57, theta: 16, from: 46, fill: 1.12, limb: 1.15, own: true, jacket: true, collar: 6 },
 };
 
 const bez = (a, b, c, d, n = 60) => Array.from({ length: n + 1 }, (_, i) => {
@@ -61,7 +63,7 @@ function pieces(m, neck) {
   // Standing collar, one strip that opens at the front centre; polo adds a fold-over leaf on its top edge.
   const i = front.neck.findIndex(p => Math.abs(p[0]) < 1e-9), { neck: nk, ...rest } = front;
   out.front = { hem: rest.hem, pSide: rest.pSide, pArm: rest.pArm, pSh: rest.pSh, neckP: nk.slice(0, i + 1), neckN: nk.slice(i), nSh: rest.nSh, nArm: rest.nArm, nSide: rest.nSide };
-  const f = plen(nk) / 2 * .97, b2 = plen(back.neck) / 2 * .97, sw = f + b2, h = neck === "polo" ? 2.9 : 3.8, t = sw * .94;
+  const f = plen(nk) / 2 * .97, b2 = plen(back.neck) / 2 * .97, sw = f + b2, h = neck === "polo" ? 2.9 : m.collar || 3.8, t = sw * .94;
   out.stand = { bL: [[-sw, 0], [-b2, 0]], bB: [[-b2, 0], [b2, 0]], bR: [[b2, 0], [sw, 0]], pEnd: [[sw, 0], [t, h]], top: [[t, h], [-t, h]], nEnd: [[-t, h], [-sw, 0]] };
   if (m.jacket) {
     const { hem, ...fr } = out.front; out.front = { hemN: [[-w, 0], [0, 0]], hemP: [[0, 0], [w, 0]], ...fr };
@@ -107,20 +109,23 @@ function segDist(poly, x, y) {
 }
 
 // Mannequin as a signed distance field.
-function makeBody(theta) {
-  const th = theta * Math.PI / 180, prof = [[60, 17.5, 11.5], [88, 17.5, 11.8], [104, 14.6, 10.3], [122, 16.4, 11.6], [134, 16.2, 10.4], [142, 13, 7.5], [150, 6, 5.5]];
+// fill widens the torso and the upper arm, so a looser garment such as the jacket is filled out like on a ghost mannequin.
+function makeBody(theta, fill = 1, limb = 1) {
+  const th = theta * Math.PI / 180, prof = [[60, 17.5, 11.5], [88, 17.5, 11.8], [104, 14.6, 10.3], [122, 16.4, 11.6], [134, 16.2, 10.4], [142, 13, 7.5], [150, 6, 5.5]].map(([y, a, b]) => y < 145 ? [y, a * fill, b * fill] : [y, a, b]);
   const at = y => { let i = 0; while (i < prof.length - 2 && y > prof[i + 1][0]) i++; const [a, b] = [prof[i], prof[i + 1]]; let t = Math.max(0, Math.min(1, (y - a[0]) / (b[0] - a[0]))); t = t * t * (3 - 2 * t); return [a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])]; };
   const cone = (x, y, z, A, ra, B, rb) => { const d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], q = [x - A[0], y - A[1], z - A[2]]; const t = Math.max(0, Math.min(1, (q[0] * d[0] + q[1] * d[1] + q[2] * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2))); return Math.hypot(q[0] - t * d[0], q[1] - t * d[1], q[2] - t * d[2]) - (ra + t * (rb - ra)); };
   const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k / 4; };
-  const S = [17, 139, -.5], E = [17 + 62 * Math.sin(th), 139 - 62 * Math.cos(th), 1.5];
-  return { S, th, sdf(x, y, z) {
+  const S = [17 * fill, 139, -.5], E = [0, 0, 1.5], aim = t => { E[0] = S[0] + 62 * Math.sin(t); E[1] = 139 - 62 * Math.cos(t); };
+  aim(th);
+  // aim moves the arm: the garment is sewn with the arms out, then they are lowered so the sleeves fall against the body.
+  return { S, th, aim: deg => aim(deg * Math.PI / 180), sdf(x, y, z) {
     const ax = Math.abs(x), [a, b] = at(y), r = Math.hypot(ax / a, z / b);
     const g = Math.hypot(ax / a / a, z / b / b) || 1e-6;
     let d = y > 150 ? 1e3 : r * (r - 1) / g;
     if (r < .05) d = -Math.min(a, b);
-    d = smin(d, cone(ax, y, z, [3, 143.5, -1], 5.5, S, 5.6), 3);
+    d = smin(d, cone(ax, y, z, [3, 143.5, -1], 5.5, S, 5.6 * limb), 3);
     d = smin(d, cone(ax, y, z, [0, 140, -.5], 5.6, [0, 160, 1], 5.2), 3);
-    return smin(d, cone(ax, y, z, S, 5.4, E, 3.3), 2);
+    return smin(d, cone(ax, y, z, S, 5.4 * limb, E, 3.3 + (limb - 1)), 2);
   } };
 }
 
@@ -152,7 +157,7 @@ function bake(key, m, neck) {
     info[nm] = { v0: start, vn: pts.length, t0: t0, tn: T.length - t0, outline: poly, box: [x0, y0, x1, y1] };
   }
   const N = V.length, X = new Float64Array(N * 3), Q = new Float64Array(N * 3);
-  const body = makeBody(m.theta), { S, th } = body, shY = 148.5;
+  const from = m.from ?? m.theta, body = makeBody(from, m.fill, m.limb), { S, th } = body, shY = 148.5;
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - .5;
   V.forEach((v, i) => {
     let x, y, z; const { u, v: w } = v;
@@ -221,6 +226,7 @@ function bake(key, m, neck) {
   for (const [a, b] of seams) { seamNear[a] = seamNear[b] = 1; }
   for (let r = 0; r < 2; r++) { const c = seamNear.slice(); for (const [a, b] of stretch) { if (c[a]) seamNear[b] = 1; if (c[b]) seamNear[a] = 1; } }
 
+  let grip = 0; // friction against the mannequin, switched on once the pieces are sewn
   const step = (g, damp, iters, sk, bk, self) => {
     for (let i = 0; i < N; i++) if (rep[i] === i && (leafOn || !isLeaf(i))) for (let k = 0; k < 3; k++) {
       const o = i * 3 + k; let vel = (X[o] - Q[o]) * damp; vel = Math.max(-1, Math.min(1, vel)); Q[o] = X[o]; X[o] += vel - (k === 1 ? g : 0);
@@ -236,6 +242,8 @@ function bake(key, m, neck) {
       if (d >= 0) continue;
       const e = .05, gx = body.sdf(x + e, y, z) - body.sdf(x - e, y, z), gy = body.sdf(x, y + e, z) - body.sdf(x, y - e, z), gz = body.sdf(x, y, z + e) - body.sdf(x, y, z - e), gl = Math.hypot(gx, gy, gz) || 1;
       const mv = Math.min(-d, 1); X[o] += gx / gl * mv; X[o + 1] += gy / gl * mv; X[o + 2] += gz / gl * mv;
+      // Friction: cloth touching the mannequin keeps only the part of this step's movement that leaves the surface.
+      if (grip) { const n = [gx / gl, gy / gl, gz / gl], dv = [0, 1, 2].map(k => X[o + k] - Q[o + k]), dn = dv[0] * n[0] + dv[1] * n[1] + dv[2] * n[2]; for (let k = 0; k < 3; k++) X[o + k] -= (dv[k] - dn * n[k]) * grip; }
       for (let k = 0; k < 3; k++) Q[o + k] += (X[o + k] - Q[o + k]) * .7;
     }
   };
@@ -246,8 +254,8 @@ function bake(key, m, neck) {
   const acc = new Map();
   for (let i = 0; i < N; i++) { const g = groups[i]; const a = acc.get(g) || [0, 0, 0, 0]; a[0] += X[i * 3]; a[1] += X[i * 3 + 1]; a[2] += X[i * 3 + 2]; a[3]++; acc.set(g, a); }
   for (const [g, a] of acc) { for (let k = 0; k < 3; k++) X[g * 3 + k] = Q[g * 3 + k] = a[k] / a[3]; }
-  rep = groups;
-  for (let s = 0; s < 420; s++) step(.02, .965, 9, 0, .06, s > 60 && s % 2 === 0);
+  rep = groups; if (m.from !== undefined) grip = .9;
+  for (let s = 0; s < 420; s++) { const t = Math.min(1, s / 300); body.aim(from + (m.theta - from) * t * t * (3 - 2 * t)); step(.02, .965, 9, 0, .06, s > 60 && s % 2 === 0); }
   for (let s = 0; s < 160; s++) step(.02, .8, 10, 0, .06, true);
   if (!leafOn) {
     // The garment is settled; fold the collar leaf over the outside of the stand and let it rest there.

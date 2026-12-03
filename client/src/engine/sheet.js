@@ -7,6 +7,7 @@ export const COLLARS = { o: { name: 'O-Neck', neck: 'o' }, v: { name: 'V-Neck', 
 export const PRODUCTS = { pendek: { name: 'Lengan pendek' }, panjang: { name: 'Lengan panjang' }, basket: { name: 'Basket' }, jaket: { name: 'Jaket' } };
 // A jacket always has a standing collar with a zip; a basketball jersey has an open neck.
 export const collarsFor = key => key === 'jaket' ? ['sanghai'] : Object.keys(COLLARS).filter(c => key !== 'basket' || COLLARS[c].neck === 'o' || COLLARS[c].neck === 'v');
+export const fitCollar = (key, c) => { const ok = collarsFor(key); return ok.includes(c) ? c : ok.includes('v') ? 'v' : ok[0]; };
 export const rawKey = (key, collar) => `${key}-${COLLARS[collar].neck}`;
 export async function loadModel(key, collar) { const id = rawKey(key, collar); if (!RAW[id]) RAW[id] = (await files[`./models/${id}.json`]()).default; return RAW[id]; }
 export const SIZES = ['S', 'M', 'L', 'XL', 'XXL', '3XL'];
@@ -42,8 +43,9 @@ export function modelOf(key, size, collar) {
   const put = (n, col, y) => { at[n] = [g + cw / 2 + col * (cw + g), y + P[n].box[3]]; };
   t.forEach((n, i) => put(n, i, g)); put('sleeveR', 0, slY); put('sleeveL', 1, slY); put('front', 0, bdY); put('back', 1, bdY);
   let h = bdY + dim('front')[1] + g;
-  if (P.waist) { const y = h + 4; put('waist', 0, y); const cy = y + P.waist.box[3] - P.cuffR.box[3]; at.cuffR = [g + cw * 1.5 + g - dim('cuffR')[0] * .6, cy + P.cuffR.box[3] - P.cuffR.box[3]]; at.cuffL = [g + cw * 1.5 + g + dim('cuffL')[0] * .6, at.cuffR[1]]; at.cuffR[1] = at.cuffL[1] = y + P.cuffR.box[3]; h = y + Math.max(dim('waist')[1], dim('cuffR')[1]) + g; }
-  m.layout = { w: cw * 2 + g * 3, h, at };
+  // The waistband is wider than a column: it starts at the left edge, with the cuffs on the row below.
+  if (P.waist) { const y = h + 4, cy = y + dim('waist')[1] + 4; at.waist = [g - P.waist.box[0], y + P.waist.box[3]]; at.cuffR = [g - P.cuffR.box[0], cy + P.cuffR.box[3]]; at.cuffL = [g + dim('cuffR')[0] + g - P.cuffL.box[0], cy + P.cuffL.box[3]]; h = cy + Math.max(dim('cuffR')[1], dim('cuffL')[1]) + g; }
+  m.layout = { w: Math.max(cw * 2 + g * 3, P.waist ? dim('waist')[0] + g * 2 : 0), h, at };
   cache.set(id, m); return m;
 }
 // A jacket front is cut in two at the zip; the halves are moved apart on the production sheet.
@@ -222,7 +224,7 @@ function moveCollarArt(l, from, to) {
 }
 export function repairLayers() { const m = model(); doc.state.layers.forEach(l => { moveCollarArt(l, m, m); delete l.moved; }); }
 export function regrade({ model: mk, size, collar }) {
-  const st = doc.state, from = model(); st.model = mk ?? st.model; st.size = size ?? st.size; st.collar = collar ?? st.collar; if (!collarsFor(st.model).includes(st.collar)) st.collar = 'v'; const to = model();
+  const st = doc.state, from = model(); st.model = mk ?? st.model; st.size = size ?? st.size; st.collar = collar ?? st.collar; st.collar = fitCollar(st.model, st.collar); const to = model();
   for (const l of st.layers) moveCollarArt(l, from, to);
   for (const l of st.layers) { const a = from.pieces[l.piece]?.box, b = to.pieces[l.piece].box; if (!a || l.moved) { delete l.moved; continue; } l.x *= b[2] / a[2]; l.y = b[3] - (a[3] - l.y) * (b[3] - b[1]) / (a[3] - a[1]); }
   fitPlayerText();

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useStudio, ui, setUi, S, change, go, goUndo, goRedo, can, toast, bundle, open, newDesign, saveProject } from '../store.js';
-import { PRODUCTS, COLLARS, assets, livePieces, pieceName, model } from '../engine/sheet.js';
+import { PRODUCTS, COLLARS, assets, livePieces, pieceName, model, halvesOf } from '../engine/sheet.js';
 import { getView } from '../engine/view3d.js';
 import { download, slug, toBlob, buildZip, specHtml, zip, withDpi } from '../engine/exporter.js';
 import { Btn, Icon, IconBtn, Menu, Seg } from '../ui.jsx';
@@ -24,7 +24,7 @@ export default function Header() {
     const [{ sheetObjects, sheetCanvas }, { writeCdr }] = await Promise.all([import('../engine/vector.js'), import('../engine/cdrWrite.js')]);
     const o = await sheetObjects(), thumb = new Uint8Array(await (await toBlob(sheetCanvas(256 / (o.h / 10), true))).arrayBuffer()), { blob, warnings } = await writeCdr(o, assets, thumb); download(blob, name() + '.cdr'); toast(warnings[0] || 'Pola tersimpan.');
   });
-  const pieces = () => run('Menyiapkan file cetak…', async step => { const { toSvg } = await import('../engine/vector.js'), out = [], l = livePieces(); for (const [i, n] of l.entries()) { out.push([`${slug(pieceName(n))}.svg`, new Uint8Array(await (await toSvg(n)).arrayBuffer())]); step((i + 1) / l.length); } download(zip(out), name() + '-file-cetak.zip'); toast(`${out.length} file SVG tersimpan.`); });
+  const pieces = () => run('Menyiapkan file cetak…', async step => { const { toSvg } = await import('../engine/vector.js'), out = [], l = livePieces(); for (const [i, n] of l.entries()) { for (const p of halvesOf(n) || [{ side: 0, name: pieceName(n) }]) out.push([`${slug(p.name)}.svg`, new Uint8Array(await (await toSvg(n, p.side)).arrayBuffer())]); step((i + 1) / l.length); } download(zip(out), name() + '-file-cetak.zip'); toast(`${out.length} file SVG tersimpan.`); });
   const panels = () => run('Menyiapkan panel sublim…', async step => { const v = getView(), [b, n] = await buildZip(150, [['mockup-depan.png', await toBlob(await v.shot(1200, 1300, { az: .18, bg: '#e3e6ed' }))], ['mockup-belakang.png', await toBlob(await v.shot(1200, 1300, { az: Math.PI - .18, bg: '#e3e6ed' }))]], step); download(b, name() + '-panel-sublim.zip'); toast(`${n} file tersimpan dalam ZIP.`); });
   const spec = () => { const w = window.open(URL.createObjectURL(new Blob([specHtml()], { type: 'text/html' })), '_blank'); if (!w) toast('Izinkan pop-up untuk membuka lembar spesifikasi.'); else w.addEventListener?.('load', () => w.print()); };
   const video = () => run('Merekam video putar, biarkan tab ini terbuka…', async step => { const b = await getView().turntable(1080, 1350, 6, step); download(b, name() + (b.type.includes('mp4') ? '.mp4' : '.webm')); toast('Video tersimpan.'); });

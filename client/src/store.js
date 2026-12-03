@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { skinAssets } from './engine/skin.js';
-import { doc, assets, loadModel, PRODUCTS, COLLARS, SIZES, model, regrade, fitText, fitPlayerText, isText, canDesign, isCollar, repairLayers, colorOf, inkFor, textMetrics, PIECES, collarsFor, rawKey, RAW } from './engine/sheet.js';
+import { doc, assets, loadModel, PRODUCTS, COLLARS, SIZES, model, regrade, fitText, fitPlayerText, isText, canDesign, isCollar, repairLayers, colorOf, inkFor, textMetrics, PIECES, collarsFor, fitCollar, rawKey, RAW } from './engine/sheet.js';
 
 export const uid = () => Math.random().toString(36).slice(2, 9);
 const FACTORY = {
@@ -57,7 +57,7 @@ export async function openProject(id) { const p = JSON.parse(await kv('readonly'
 export const deleteProject = id => kv('readwrite', s => s.delete('p:' + id));
 export const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 export function validBundle(b) { const s = b?.state; return !!(s && (s.v === 3 || s.v === 4) && PRODUCTS[s.model] && SIZES.includes(s.size) && Array.isArray(s.layers) && Array.isArray(s.roster) && s.colors && s.skins && s.fabric && s.scene && s.player && s.layers.every(l => PIECES.includes(l.piece))); }
-function upgrade(s) { const f = factory(); for (const k of Object.keys(f)) s[k] = { ...f[k], ...s[k] }; s.v = 4; s.collar = COLLARS[s.collar] ? s.collar : s.model === 'basket' ? 'o' : 'v'; if (!collarsFor(s.model).includes(s.collar)) s.collar = 'v'; s.colors.trim ||= s.colors.sleeve; s.colors.rib ||= s.colors.collar; s.tip ||= { ...TIP }; return s; }
+function upgrade(s) { const f = factory(); for (const k of Object.keys(f)) s[k] = { ...f[k], ...s[k] }; s.v = 4; s.collar = COLLARS[s.collar] ? s.collar : s.model === 'basket' ? 'o' : 'v'; s.collar = fitCollar(s.model, s.collar); s.colors.trim ||= s.colors.sleeve; s.colors.rib ||= s.colors.collar; s.tip ||= { ...TIP }; return s; }
 export async function open(b) {
   if (!validBundle(b)) throw new Error('File proyek tidak dikenali.');
   for (const [k, src] of b.assets || []) { if (!/^data:image\//.test(src)) continue; try { assets.set(k, { src, img: await loadImg(src) }); } catch { /* skip unreadable image */ } }
@@ -72,7 +72,7 @@ export async function boot() {
 }
 // Changes the jersey type, collar or size, loading the 3D shape first when needed.
 export async function setVariant(v) {
-  const mk = v.model ?? S().model; let c = v.collar ?? S().collar; if (!collarsFor(mk).includes(c)) c = 'v';
+  const mk = v.model ?? S().model; const c = fitCollar(mk, v.collar ?? S().collar);
   const wait = !RAW[rawKey(mk, c)]; if (wait) toast('Memuat bentuk 3D…'); await loadModel(mk, c); if (wait) ui.toast = ''; change(() => regrade({ ...v, collar: c }));
 }
 export function go(step) { ui.step = step; if (location.hash !== '#' + step) history.pushState(null, '', '#' + step); scrollTo(0, 0); emit(); }

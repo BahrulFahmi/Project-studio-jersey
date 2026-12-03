@@ -1,6 +1,6 @@
 // Turns a PNG, SVG or CDR pattern sheet into separate pieces that can be assigned to the jersey.
 import { readCdr, apply } from './cdr.js';
-import { assets, collarPieces, livePieces } from './sheet.js';
+import { assets, collarPieces, livePieces, model } from './sheet.js';
 import { uid, loadImg } from '../store.js';
 
 const LABEL = /kerah|depan|belakang|kanan|kiri|front|back|size|ukuran/i;
@@ -32,6 +32,18 @@ function join(list) {
 function assign(input) {
   const parts = collarPieces(), live = livePieces(), jacket = live.includes('waist'); let pieces = input;
   for (const p of pieces) if (p.role && !live.includes(p.role)) p.role = ['ribF', 'ribB', 'stand', 'leaf'].includes(p.role) ? parts[0] || '' : '';
+  // A piece read at its real size (CDR) is matched to the studio piece of that size. A sheet from a picture has no size, so its scale is taken
+  // from the largest piece, the body. A pair goes right then left by position; front and back are told apart by the neckline below.
+  const box = r => model().pieces[r].box, dim = r => { const [x0, y0, x1, y1] = box(r); return [x1 - x0, y1 - y0]; };
+  const body = pieces.reduce((a, p) => !a || p.w * p.h > a.w * a.h ? p : a, null), [bw, bh] = dim('back'), unit = p => p.real ? 1 : body ? Math.sqrt(body.w * body.h / (bw * bh)) : 0;
+  // A traced picture gains about a centimetre of outline, which matters on thin strips such as the collar stand.
+  const off = (p, r) => { const [w, h] = dim(r), u = unit(p), slack = p.real ? 0 : 1.2, e = (v, s) => Math.max(0, Math.abs(v / u - s) - slack) / s; return Math.max(e(p.w, w), e(p.h, h)); };
+  const kind = r => r === 'front' || r === 'back' ? 'body' : r.replace(/[RL]$/, ''), sized = new Map();
+  for (const p of pieces.filter(p => unit(p) && !p.role)) { const [r, e] = live.map(r => [r, off(p, r)]).sort((a, b) => a[1] - b[1])[0] || []; if (e < .12) sized.set(p, kind(r)); }
+  for (const k of new Set([...sized.values()].filter(k => k !== 'body'))) {
+    const want = live.filter(r => kind(r) === k && !pieces.some(p => p.role === r)).sort((a, b) => b.endsWith('R') - a.endsWith('R'));
+    pieces.filter(p => sized.get(p) === k).sort((a, b) => a.x - b.x).forEach((p, i) => { p.role = want[i] || ''; });
+  }
   if (jacket) {
     pieces.filter(p => p.h / p.w > 4).forEach(p => { turn(p); p.role ||= 'stand'; });
     const area = p => p.w * p.h, tall = pieces.filter(p => !p.role && p.h > p.w).sort((a, b) => b.w - a.w);
@@ -59,6 +71,10 @@ async function fromCdr(u8) {
   if (!shapes.length) throw new Error('Tidak ada potongan pola di file ini.');
   const big = Math.max(...shapes.map(area)), inside = (a, b) => { const x = (a.box[0] + a.box[2]) / 2, y = (a.box[1] + a.box[3]) / 2; return x >= b.box[0] && x <= b.box[2] && y >= b.box[1] && y <= b.box[3]; };
   let bases = shapes.filter(i => area(i) > big * .008); bases = bases.filter((i, n) => !bases.some((j, m) => m !== n && area(j) > area(i) * 1.02 && inside(i, j)));
+  // Studio exports draw a piece twice when artwork runs past the cut line: the outline, then a PowerClip copy holding that artwork. Keep the copy with contents.
+  const same = (a, b) => a.box.every((v, k) => Math.abs(v - b.box[k]) < 1), full = i => !!i.kids?.length;
+  const dupes = new Set(bases.filter((i, n) => bases.some((j, m) => m !== n && same(i, j) && (full(j) && !full(i) || full(j) === full(i) && m < n))));
+  bases = bases.filter(i => !dupes.has(i));
   const pieces = [];
   for (const base of bases.sort((a, b) => a.box[0] - b.box[0]).slice(0, 12)) {
     const [x0, y0, x1, y1] = base.box, w = (x1 - x0) / 10, h = (y1 - y0) / 10, cm = (x, y) => [(x - x0) / 10, (y - y0) / 10], layers = [], vec = [];
@@ -72,7 +88,7 @@ async function fromCdr(u8) {
         const c = cm((it.box[0] + it.box[2]) / 2, (it.box[1] + it.box[3]) / 2); layers.push({ id: uid(), type: 'text', text: it.text, font: 'Instrument Sans', color: it.fill || '#151a24', px: c[0], py: c[1], w: (it.box[2] - it.box[0]) / 10, h: (it.box[3] - it.box[1]) / 10 * 1.35, rot: 0, opacity: 100, visible: true });
       } else if (it.t === 'path') vec.push(conv(it));
     };
-    const mine = items.filter(i => i !== base && i.box && inside(i, base) && !bases.includes(i));
+    const mine = items.filter(i => i !== base && i.box && inside(i, base) && !bases.includes(i) && !dupes.has(i));
     for (const k of base.kids || []) if (k.t !== 'path') await take(k);
     for (const i of mine) await take(i);
     const role = mine.filter(i => i.t === 'text').map(i => guessFromText(i.text)).find(Boolean) || null;

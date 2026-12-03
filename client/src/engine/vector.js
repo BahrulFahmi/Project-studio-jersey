@@ -79,9 +79,9 @@ export async function sheetObjects() {
       const dx = part.shift * 10, move = it => it.t === 'image' ? { ...it, corners: it.corners.map(([x, y]) => [x + dx, y]) } : { ...it, d: mapPath(it.d, (x, y) => [x + dx, y]), kids: it.kids?.map(move) };
       const shape = (part.side ? halfPoly(poly, part.side) : poly).map(([x, y]) => { const q = mm(x, y); return [q[0] + dx, q[1]]; }), pd = [...shape.map((p, i) => [i ? 'L' : 'M', ...p]), ['Z']], mine = kids.map(move);
       const loose = mine.filter(k => within(k, shape)), cut = mine.filter(k => !within(k, shape) && (!part.side || touches(k, shape)));
-      out.push({ t: 'path', piece: n, name: part.name, d: pd, fill, stroke: '#333333', sw: .2 });
-      if (cut.length) out.push({ t: 'path', piece: n, name: part.name + ' isi', d: pd, fill, kids: cut });
-      out.push(...loose.map(k => ({ ...k, piece: n })));
+      out.push({ t: 'path', piece: n, half: part.side, name: part.name, d: pd, fill, stroke: '#333333', sw: .2 });
+      if (cut.length) out.push({ t: 'path', piece: n, half: part.side, name: part.name + ' isi', d: pd, fill, kids: cut });
+      out.push(...loose.map(k => ({ ...k, piece: n, half: part.side })));
       const [tx, ty] = mm(part.side * (b[2] - b[0]) / 4, b[1]), l = { type: 'text', font: 'Instrument Sans', text: `SIZE ${m.size} ${part.name.toUpperCase()}` }, [d, t] = await glyphs(l), h = isTrim(n) ? 8 : 12;
       out.push({ t: 'path', label: n, d: mapPath(d, (x, y) => [tx + dx + (x - t.w / 2) / 100 * h, ty - 2 - y / 100 * h]), fill: '#7f7f7f' });
     }
@@ -89,10 +89,10 @@ export async function sheetObjects() {
   return { w: L.w * 10, h: L.h * 10, items: out };
 }
 
-// One sheet, or a single piece when its name is given.
-export async function toSvg(only) {
-  const o = await sheetObjects(), items = only ? o.items.filter(i => i.piece === only) : o.items; let { w, h } = o, x0 = 0, y0 = 0;
-  if (only) { const b = model().pieces[only].box, [ox, oy] = layout().at[only]; x0 = (ox + b[0]) * 10 - 2; y0 = (oy - b[3]) * 10 - 2; w = (b[2] - b[0]) * 10 + 4; h = (b[3] - b[1]) * 10 + 4; }
+// One sheet, or a single piece when its name is given; for a piece cut in two (a jacket front), side picks one half.
+export async function toSvg(only, side = 0) {
+  const o = await sheetObjects(), items = only ? o.items.filter(i => i.piece === only && (!side || i.half === side)) : o.items; let { w, h } = o, x0 = 0, y0 = 0;
+  if (only) { const b = model().pieces[only].box, [ox, oy] = layout().at[only], part = side ? halvesOf(only).find(p => p.side === side) : { shift: 0 }, l = side > 0 ? 0 : b[0], r = side < 0 ? 0 : b[2]; x0 = (ox + part.shift + l) * 10 - 2; y0 = (oy - b[3]) * 10 - 2; w = (r - l) * 10 + 4; h = (b[3] - b[1]) * 10 + 4; }
   let id = 0; const H = o.h, f = v => Math.round(v * 1000) / 1000, D = d => d.map(([op, ...a]) => op + a.map((v, i) => f(i % 2 ? H - v : v)).join(' ')).join('');
   const el = it => {
     if (it.t === 'image') { const a = assets.get(it.asset), [p, q, r] = it.corners; if (!a) return ''; const m = [q[0] - p[0], -(q[1] - p[1]), p[0] - r[0], -(p[1] - r[1]), r[0], H - r[1]]; return `<image href="${a.src}" width="1" height="1" preserveAspectRatio="none" transform="matrix(${m.map(f).join(' ')})"${it.opacity < 1 ? ` opacity="${it.opacity}"` : ''}/>`; }

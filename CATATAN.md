@@ -18,16 +18,18 @@ Ringkasan untuk melanjutkan pekerjaan di percakapan baru.
 - Langkah Pesanan: daftar pemain (bisa tempel dari Excel), kirim pesanan ke server (`data/orders/`).
 - Bentuk 3D dihitung oleh `tools/bake.mjs` (simulasi kain). Contoh: `node tools/bake.mjs pendek-v`. Hasil di `client/src/engine/models/`.
 
-## Belum di-commit (penting)
+- Ekspor CDR/SVG: tiap objek dipisah; hanya objek yang melewati garis potong yang tetap di PowerClip (salinan "isi" di atas garis potong).
+- Tombol simpan menyimpan file `.jersey.json` ke komputer; tiap simpan/ekspor menyebut lokasi file.
+- Produk Jaket: pola badan lengan panjang, kaki kerah 6 cm, resleting penuh di depan, rib pinggang, rib manset. Depan dipotong dua saat ekspor (Depan kanan dan Depan kiri), termasuk File cetak ZIP. Di lembar pola, rib pinggang mulai dari tepi kiri dan rib manset di baris bawahnya.
+- Impor pola: potongan dicocokkan dengan ukuran potongan studio (CDR pakai ukuran cm asli, PNG/SVG skala ditaksir dari potongan badan); kalau tidak cocok, pakai tebakan bentuk lama. Duplikat garis potong + salinan PowerClip digabung. Ekspor lalu impor ulang CDR/SVG/PNG sudah diuji benar untuk semua model.
+- Bentuk 3D: lengan turun dekat badan seperti foto manekin (pendek 16°, panjang 17°, jaket 16°). Di `tools/bake.mjs` baju dijahit dengan lengan terbuka (`from`), lalu lengan diturunkan dengan gesekan kain ke manekin. Jaket memakai manekin lebih berisi (`fill`, `limb`). Satu bake sekitar 4 menit.
 
-Perubahan setelah commit `4c78a91` belum di-commit dan belum di-push:
+## Catatan Windows
 
-1. Ekspor CDR/SVG: tiap objek dipisah; hanya objek yang melewati garis potong yang tetap di PowerClip. Percobaan perbaikan warna kain di CorelDRAW (belum dicoba di CorelDRAW).
-2. Tombol simpan menyimpan file `.jersey.json` ke komputer; tiap simpan/ekspor menyebut lokasi file.
-3. Produk Jaket (sedang dikerjakan): pola badan lengan panjang, kerah berdiri, resleting penuh di depan, rib pinggang, rib manset. Depan dipotong dua saat ekspor (Depan kanan dan Depan kiri). Impor pola jaket menggabungkan dua belahan depan, memutar kerah tegak, dan mengenali rib. Bentuk 3D `client/src/engine/models/jaket-stand.json` sudah dihitung, tetapi tampilan jaket di browser belum diuji.
+- Folder yang terlalu dalam membuat `npm install`/Vite gagal (batas path 260). Pakai `subst J: <folder repo>` dan set `ESBUILD_BINARY_PATH` ke `esbuild.exe` di `J:\node_modules\...`. Kalau Vite crash `EBUSY` saat file diedit, set `CHOKIDAR_USEPOLLING=1`.
 
 ## Langkah berikutnya
 
-- Uji produk Jaket di browser: tampilan 3D, impor contoh pola jaket, ekspor CDR/PNG/panel sublim.
 - Minta pengguna mencoba CDR hasil ekspor di CorelDRAW (warna kain dan objek terpisah).
-- Commit lalu push ke GitHub setelah pengguna setuju.
+- Uji impor dengan contoh pola jaket asli dari CHTTN (baru diuji dengan file hasil ekspor studio sendiri).
+- Kerah jaket bagian belakang masih sedikit bergelombang di 3D.
