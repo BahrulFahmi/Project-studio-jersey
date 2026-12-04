@@ -9,11 +9,11 @@ const H = 1.25; // mesh spacing
 // fill and limb make the mannequin fuller; collar is the height of a standing collar in cm.
 const MODELS = {
   // Short sleeve: measured from the workshop's own CorelDRAW pattern, size M, front with V neck.
-  pendek: { name: 'Lengan pendek', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 44.99, sl: 28, theta: 16, from: 38, own: true },
+  pendek: { name: 'Lengan pendek', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 44.99, sl: 28, theta: 38, own: true },
   basket: { name: 'Jersey Basket', W: 55, L: 77, nw: 9.5, nf: 14, nb: 4.5, sw: 17, drop: 2.8, arm: 28, sl: 1.9, theta: 32, sleeveless: true },
-  panjang: { name: 'Lengan panjang', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 26, sl: 64, theta: 17, from: 46, own: true },
+  panjang: { name: 'Lengan panjang', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 26, sl: 64, theta: 46, own: true },
   // Jacket: long sleeve body with a standing collar, a full-length zip, a rib waistband and rib cuffs.
-  jaket: { name: 'Jaket', W: 60.55, L: 72, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 27, sl: 57, theta: 16, from: 46, fill: 1.12, limb: 1.15, own: true, jacket: true, collar: 6 },
+  jaket: { name: 'Jaket', W: 60.55, L: 72, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 27, sl: 57, theta: 46, own: true, jacket: true, collar: 6 },
 };
 
 const bez = (a, b, c, d, n = 60) => Array.from({ length: n + 1 }, (_, i) => {
