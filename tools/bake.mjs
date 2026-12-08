@@ -2,18 +2,24 @@
 // and writes the draped meshes to client/src/engine/models. Units are centimetres.
 import Delaunator from 'delaunator';
 import fs from 'node:fs';
+import { loadGlb } from './glb.mjs';
 
 const H = 1.25; // mesh spacing
 
 // theta is the arm angle from the body in the finished drape; with from, the pieces are sewn with the arms at that angle and then lowered.
 // fill and limb make the mannequin fuller; collar is the height of a standing collar in cm.
+// glb takes the shape of the pieces named in map from a garment model (tools/shapes, not in git): each pattern piece is laid over
+// the matching piece of that model through its UV, then held there while collars and ribs are sewn on. split cuts a piece in two
+// halves when the model has it in two (a jacket front, a back with a centre seam); meshes picks the outside layer of the cloth.
 const MODELS = {
   // Short sleeve: measured from the workshop's own CorelDRAW pattern, size M, front with V neck.
-  pendek: { name: 'Lengan pendek', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 44.99, sl: 28, theta: 38, own: true },
+  pendek: { name: 'Lengan pendek', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 44.99, sl: 28, theta: 38, own: true,
+    glb: { file: 'tools/shapes/tshirt.glb', map: ['front', 'back', 'sleeveL', 'sleeveR'], split: ['back'] } },
   basket: { name: 'Jersey Basket', W: 55, L: 77, nw: 9.5, nf: 14, nb: 4.5, sw: 17, drop: 2.8, arm: 28, sl: 1.9, theta: 32, sleeveless: true },
   panjang: { name: 'Lengan panjang', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 26, sl: 64, theta: 46, own: true },
   // Jacket: long sleeve body with a standing collar, a full-length zip, a rib waistband and rib cuffs.
-  jaket: { name: 'Jaket', W: 60.55, L: 72, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 27, sl: 57, theta: 46, own: true, jacket: true, collar: 6 },
+  jaket: { name: 'Jaket', W: 60.55, L: 72, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 27, sl: 57, theta: 46, own: true, jacket: true, collar: 6,
+    glb: { file: 'tools/shapes/varsity_jacket.glb', meshes: [0], map: ['front', 'back', 'sleeveL', 'sleeveR', 'waist', 'cuffL', 'cuffR'], split: ['front'] } },
 };
 
 const bez = (a, b, c, d, n = 60) => Array.from({ length: n + 1 }, (_, i) => {
@@ -200,12 +206,14 @@ function bake(key, m, neck) {
   const seams = [], leafSeams = [], isLeaf = i => V[i].p === 'leaf'; let leafOn = !V.some(v => v.p === 'leaf');
   for (const [a, ea, b, eb, same] of SEAMS) { const A = edgeIdx[a + ea], B = same ? [...edgeIdx[b + eb]] : [...edgeIdx[b + eb]].reverse(); A.forEach((x, i) => { if (x !== B[i]) { if (a === 'leaf') { leafSeams.push([x, B[i]]); return; } seams.push([x, B[i]]); uf[find(x)] = find(B[i]); } }); }
   let rep = Int32Array.from({ length: N }, (_, i) => i);
+  const fix = new Uint8Array(N); // held in place: the pieces that took their shape from a garment model
   const groups = Int32Array.from({ length: N }, (_, i) => find(i));
 
   const dist = (a, b, l, k) => {
-    a = rep[a] * 3; b = rep[b] * 3; if (a === b) return;
-    const dx = X[b] - X[a], dy = X[b + 1] - X[a + 1], dz = X[b + 2] - X[a + 2], d = Math.hypot(dx, dy, dz) || 1e-9, f = k * .5 * (d - l) / d;
-    X[a] += dx * f; X[a + 1] += dy * f; X[a + 2] += dz * f; X[b] -= dx * f; X[b + 1] -= dy * f; X[b + 2] -= dz * f;
+    a = rep[a]; b = rep[b]; if (a === b) return;
+    const wa = 1 - fix[a], wb = 1 - fix[b]; if (!wa && !wb) return; a *= 3; b *= 3;
+    const dx = X[b] - X[a], dy = X[b + 1] - X[a + 1], dz = X[b + 2] - X[a + 2], d = Math.hypot(dx, dy, dz) || 1e-9, f = k * (d - l) / d / (wa + wb);
+    X[a] += dx * f * wa; X[a + 1] += dy * f * wa; X[a + 2] += dz * f * wa; X[b] -= dx * f * wb; X[b + 1] -= dy * f * wb; X[b + 2] -= dz * f * wb;
   };
   const selfCollide = thick => {
     const cell = thick, grid = new Map(), k3 = (x, y, z) => (x + 500) * 1e6 + (y + 500) * 1e3 + (z + 500);
@@ -218,7 +226,8 @@ function bake(key, m, neck) {
         if (V[i].p === V[j].p ? rest(i, j) < thick * 2.2 : seamNear[i] && seamNear[j]) continue;
         const A = i * 3, B = j * 3, dx = X[B] - X[A], dy = X[B + 1] - X[A + 1], dz = X[B + 2] - X[A + 2], d = Math.hypot(dx, dy, dz);
         if (d >= thick || d < 1e-6) continue;
-        const f = .25 * (thick - d) / d; X[A] -= dx * f; X[A + 1] -= dy * f; X[A + 2] -= dz * f; X[B] += dx * f; X[B + 1] += dy * f; X[B + 2] += dz * f;
+        const wa = 1 - fix[i], wb = 1 - fix[j]; if (!wa && !wb) continue;
+        const f = .5 * (thick - d) / d / (wa + wb); X[A] -= dx * f * wa; X[A + 1] -= dy * f * wa; X[A + 2] -= dz * f * wa; X[B] += dx * f * wb; X[B + 1] += dy * f * wb; X[B + 2] += dz * f * wb;
       }
     }
   };
@@ -228,7 +237,7 @@ function bake(key, m, neck) {
 
   let grip = 0; // friction against the mannequin, switched on once the pieces are sewn
   const step = (g, damp, iters, sk, bk, self) => {
-    for (let i = 0; i < N; i++) if (rep[i] === i && (leafOn || !isLeaf(i))) for (let k = 0; k < 3; k++) {
+    for (let i = 0; i < N; i++) if (rep[i] === i && !fix[i] && (leafOn || !isLeaf(i))) for (let k = 0; k < 3; k++) {
       const o = i * 3 + k; let vel = (X[o] - Q[o]) * damp; vel = Math.max(-1, Math.min(1, vel)); Q[o] = X[o]; X[o] += vel - (k === 1 ? g : 0);
     }
     for (let it = 0; it < iters; it++) {
@@ -237,7 +246,7 @@ function bake(key, m, neck) {
       if (sk) for (const [a, b] of seams) dist(a, b, 0, sk);
     }
     if (self) selfCollide(.9);
-    for (let i = 0; i < N; i++) if (rep[i] === i && (leafOn || !isLeaf(i))) {
+    for (let i = 0; i < N; i++) if (rep[i] === i && !fix[i] && (leafOn || !isLeaf(i))) {
       const o = i * 3, x = X[o], y = X[o + 1], z = X[o + 2], d = body.sdf(x, y, z) - .35;
       if (d >= 0) continue;
       const e = .05, gx = body.sdf(x + e, y, z) - body.sdf(x - e, y, z), gy = body.sdf(x, y + e, z) - body.sdf(x, y - e, z), gz = body.sdf(x, y, z + e) - body.sdf(x, y, z - e), gl = Math.hypot(gx, gy, gz) || 1;
@@ -247,6 +256,92 @@ function bake(key, m, neck) {
       for (let k = 0; k < 3; k++) Q[o + k] += (X[o + k] - Q[o + k]) * .7;
     }
   };
+  // Takes the shape of the mapped pieces from a garment model. Each piece (or half piece) is matched to one UV island of the model
+  // and one of the eight ways to lay it over that island, whichever puts its vertices closest to where they were sewn.
+  // Its vertices then take the 3D place of their UV point, slide on the model surface until the cloth is even, and are held there.
+  const fromGlb = g => {
+    const isl = loadGlb(g.file, g.meshes).filter((q, i, a) => q.area3 > a[0].area3 * .02), big = isl[0];
+    const k = Math.sqrt(isl.reduce((t, q) => t + q.area3, 0) / isl.reduce((t, q) => t + q.area, 0));
+    const body = ['front', 'back'].map(n => info[n].box[3] - info[n].box[1]), s = Math.max(...body) / ((big.box[3] - big.box[1]) * k);
+    // Model units to cm: scaled like the pattern, centred, with the top of its biggest body piece where the sewn body ends.
+    let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], top = -1e9;
+    for (const q of isl) for (let i = 0; i < q.tri.length; i += 3) for (let d = 0; d < 3; d++) { lo[d] = Math.min(lo[d], q.tri[i + d]); hi[d] = Math.max(hi[d], q.tri[i + d]); }
+    for (let i = 1; i < big.tri.length; i += 3) top = Math.max(top, big.tri[i]);
+    let sewnTop = -1e9; for (let i = 0; i < N; i++) if (V[i].p === 'front' || V[i].p === 'back') sewnTop = Math.max(sewnTop, X[rep[i] * 3 + 1]);
+    for (const q of isl) for (let i = 0; i < q.tri.length; i += 3) { q.tri[i] = (q.tri[i] - (lo[0] + hi[0]) / 2) * s; q.tri[i + 1] = (q.tri[i + 1] - top) * s + sewnTop; q.tri[i + 2] = (q.tri[i + 2] - (lo[2] + hi[2]) / 2) * s; }
+    // UV lookup per island: the 3D point at a UV point, or at the nearest point of the island when it falls outside.
+    for (const q of isl) {
+      const G = 48, [x0, y0, x1, y1] = q.box, cw = (x1 - x0) / G, ch = (y1 - y0) / G, cells = Array.from({ length: G * G }, () => []);
+      for (let t = 0; t < q.n; t++) {
+        const o = t * 6, xs = [q.uv[o], q.uv[o + 2], q.uv[o + 4]], ys = [q.uv[o + 1], q.uv[o + 3], q.uv[o + 5]];
+        const a0 = Math.max(0, Math.floor((Math.min(...xs) - x0) / cw)), a1 = Math.min(G - 1, Math.floor((Math.max(...xs) - x0) / cw)), b0 = Math.max(0, Math.floor((Math.min(...ys) - y0) / ch)), b1 = Math.min(G - 1, Math.floor((Math.max(...ys) - y0) / ch));
+        for (let a = a0; a <= a1; a++) for (let b = b0; b <= b1; b++) cells[b * G + a].push(t);
+      }
+      q.at = (u, v) => {
+        const ca = Math.max(0, Math.min(G - 1, Math.floor((u - x0) / cw))), cb = Math.max(0, Math.min(G - 1, Math.floor((v - y0) / ch)));
+        let best = null, bd = 1e18;
+        for (let r = 0; r < G && (best === null || r < 3); r++) {
+          for (let a = ca - r; a <= ca + r; a++) for (let b = cb - r; b <= cb + r; b++) {
+            if (a < 0 || b < 0 || a >= G || b >= G || Math.max(Math.abs(a - ca), Math.abs(b - cb)) !== r) continue;
+            for (const t of cells[b * G + a]) {
+              const o = t * 6, [ax, ay, bx, by, cx, cy] = q.uv.subarray(o, o + 6), den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(den) < 1e-14) continue;
+              let w1 = ((by - cy) * (u - cx) + (cx - bx) * (v - cy)) / den, w2 = ((cy - ay) * (u - cx) + (ax - cx) * (v - cy)) / den, w3 = 1 - w1 - w2, d = 0;
+              if (w1 < 0 || w2 < 0 || w3 < 0) { w1 = Math.max(0, w1); w2 = Math.max(0, w2); w3 = Math.max(0, w3); const sm = w1 + w2 + w3; w1 /= sm; w2 /= sm; w3 /= sm; d = (w1 * ax + w2 * bx + w3 * cx - u) ** 2 + (w1 * ay + w2 * by + w3 * cy - v) ** 2; }
+              if (d < bd) { bd = d; best = [t, w1, w2, w3]; if (!d) break; }
+            }
+            if (!bd) break;
+          }
+          if (best && !bd) break;
+        }
+        const [t, w1, w2, w3] = best, o = t * 9;
+        return [0, 1, 2].map(d => w1 * q.tri[o + d] + w2 * q.tri[o + 3 + d] + w3 * q.tri[o + 6 + d]);
+      };
+    }
+    // Units: a piece, or each half of a split piece. The eight layouts swap and flip the island's UV axes.
+    const units = [];
+    for (const n of g.map) {
+      const [bx0, by0, bx1, by1] = info[n].box;
+      if ((g.split || []).includes(n)) units.push({ n, half: true, box: [bx0, by0, 0, by1], has: v => v.u < 0 }, { n, half: true, box: [0, by0, bx1, by1], has: v => v.u >= 0 });
+      else units.push({ n, box: info[n].box, has: () => true });
+    }
+    const lay = (q, o, box, u, v, qb = q.box) => {
+      let a = (u - box[0]) / (box[2] - box[0]), b = (v - box[1]) / (box[3] - box[1]);
+      if (o & 1) a = 1 - a; if (o & 2) b = 1 - b; if (o & 4) [a, b] = [b, a];
+      return q.at(qb[0] + a * (qb[2] - qb[0]), qb[1] + b * (qb[3] - qb[1]));
+    };
+    // A half piece only uses the part of an island on its own side of the body centre: the halves of a jacket front overlap there.
+    const sideBox = (q, side) => { const b = [1e9, 1e9, -1e9, -1e9]; for (let t = 0; t < q.n * 3; t++) if (q.tri[t * 3] * side >= 0) { const u = q.uv[t * 2], v = q.uv[t * 2 + 1]; b[0] = Math.min(b[0], u); b[1] = Math.min(b[1], v); b[2] = Math.max(b[2], u); b[3] = Math.max(b[3], v); } return b[0] < b[2] && b[1] < b[3] ? b : q.box; };
+    const where = new Int16Array(N).fill(-1), place = new Float64Array(N * 3);
+    for (const un of units) {
+      const vs = []; for (let i = 0; i < N; i++) if (V[i].p === un.n && un.has(V[i])) vs.push(i);
+      const sample = vs.filter((_, i) => i % Math.max(1, Math.floor(vs.length / 150)) === 0), want = (un.box[2] - un.box[0]) / (un.box[3] - un.box[1]);
+      let pick = null, err = 1e18, side = 0;
+      if (un.half) side = Math.sign(vs.reduce((t, i) => t + X[rep[i] * 3], 0));
+      isl.forEach((q, qi) => {
+        const qb = side ? sideBox(q, side) : q.box;
+        for (let o = 0; o < 8; o++) {
+          const r = (qb[2] - qb[0]) / (qb[3] - qb[1]), have = o & 4 ? 1 / r : r; if (Math.abs(Math.log(have / want)) > .5) continue;
+          let e = 0; for (const i of sample) { const p = lay(q, o, un.box, V[i].u, V[i].v, qb), r3 = rep[i] * 3; e += (p[0] - X[r3]) ** 2 + (p[1] - X[r3 + 1]) ** 2 + (p[2] - X[r3 + 2]) ** 2; }
+          if (e < err) { err = e; pick = [qi, o, qb]; }
+        }
+      });
+      if (!pick) throw new Error(`no piece of ${g.file} fits ${un.n}`);
+      console.log('  ', un.n, un.box[0] === 0 ? '+' : un.box[2] === 0 ? '-' : '', 'island', pick[0], 'layout', pick[1], 'off', Math.sqrt(err / sample.length).toFixed(1), 'cm');
+      for (const i of vs) { where[i] = pick[0]; place.set(lay(isl[pick[0]], pick[1], un.box, V[i].u, V[i].v, pick[2]), i * 3); }
+    }
+    // Welded vertices take the mean of their copies; each keeps the islands of its copies for sliding.
+    const sum = new Map();
+    for (let i = 0; i < N; i++) if (where[i] >= 0) { const r = rep[i], a = sum.get(r) || [0, 0, 0, 0, new Set()]; for (let d = 0; d < 3; d++) a[d] += place[i * 3 + d]; a[3]++; a[4].add(where[i]); sum.set(r, a); }
+    for (const [r, a] of sum) for (let d = 0; d < 3; d++) X[r * 3 + d] = Q[r * 3 + d] = a[d] / a[3];
+    // Where two pieces meet, the pattern outline and the model's piece outline differ a little: smooth a narrow band along the seams.
+    const nb = new Map(); for (const [a, b] of stretch) { const A = rep[a], B = rep[b]; if (A === B || !sum.has(A) || !sum.has(B)) continue; (nb.get(A) || nb.set(A, []).get(A)).push(B); (nb.get(B) || nb.set(B, []).get(B)).push(A); }
+    const band = [...sum.keys()].filter(r => seamNear[r] && nb.has(r));
+    for (let it = 0; it < 10; it++) { const nx = band.map(r => { const L = nb.get(r); return [0, 1, 2].map(d => (X[r * 3 + d] + L.reduce((t, j) => t + X[j * 3 + d], 0) / L.length) / 2); }); band.forEach((r, k2) => { for (let d = 0; d < 3; d++) X[r * 3 + d] = Q[r * 3 + d] = nx[k2][d]; }); }
+    for (const r of sum.keys()) fix[r] = 1;
+    // Collars and ribs settle on the held body.
+    grip = 0;
+    for (let it = 0; it < 300; it++) step(.01, .85, 9, 0, .06, it % 2 === 0);
+  };
   const gap = () => Math.max(...seams.map(([a, b]) => Math.hypot(X[a * 3] - X[b * 3], X[a * 3 + 1] - X[b * 3 + 1], X[a * 3 + 2] - X[b * 3 + 2])));
   for (let s = 0; s < 260; s++) step(.004, .85, 6, .05 + .6 * s / 260, .05, false);
   console.log(key, 'verts', N, 'tris', T.length, 'seam gap', gap().toFixed(2));
@@ -255,8 +350,11 @@ function bake(key, m, neck) {
   for (let i = 0; i < N; i++) { const g = groups[i]; const a = acc.get(g) || [0, 0, 0, 0]; a[0] += X[i * 3]; a[1] += X[i * 3 + 1]; a[2] += X[i * 3 + 2]; a[3]++; acc.set(g, a); }
   for (const [g, a] of acc) { for (let k = 0; k < 3; k++) X[g * 3 + k] = Q[g * 3 + k] = a[k] / a[3]; }
   rep = groups; if (m.from !== undefined) grip = .9;
-  for (let s = 0; s < 420; s++) { const t = Math.min(1, s / 300); body.aim(from + (m.theta - from) * t * t * (3 - 2 * t)); step(.02, .965, 9, 0, .06, s > 60 && s % 2 === 0); }
-  for (let s = 0; s < 160; s++) step(.02, .8, 10, 0, .06, true);
+  if (m.glb) fromGlb(m.glb);
+  else {
+    for (let s = 0; s < 420; s++) { const t = Math.min(1, s / 300); body.aim(from + (m.theta - from) * t * t * (3 - 2 * t)); step(.02, .965, 9, 0, .06, s > 60 && s % 2 === 0); }
+    for (let s = 0; s < 160; s++) step(.02, .8, 10, 0, .06, true);
+  }
   if (!leafOn) {
     // The garment is settled; fold the collar leaf over the outside of the stand and let it rest there.
     for (let i = 0; i < N; i++) if (rep[i] !== i) for (let k = 0; k < 3; k++) X[i * 3 + k] = X[rep[i] * 3 + k];

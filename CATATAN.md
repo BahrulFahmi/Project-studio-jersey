@@ -22,7 +22,7 @@ Ringkasan untuk melanjutkan pekerjaan di percakapan baru.
 - Tombol simpan menyimpan file `.jersey.json` ke komputer; tiap simpan/ekspor menyebut lokasi file.
 - Produk Jaket: pola badan lengan panjang, kaki kerah 6 cm, resleting penuh di depan, rib pinggang, rib manset. Depan dipotong dua saat ekspor (Depan kanan dan Depan kiri), termasuk File cetak ZIP. Di lembar pola, rib pinggang mulai dari tepi kiri dan rib manset di baris bawahnya.
 - Impor pola: potongan dicocokkan dengan ukuran potongan studio (CDR pakai ukuran cm asli, PNG/SVG skala ditaksir dari potongan badan); kalau tidak cocok, pakai tebakan bentuk lama. Duplikat garis potong + salinan PowerClip digabung. Ekspor lalu impor ulang CDR/SVG/PNG sudah diuji benar untuk semua model.
-- Bentuk 3D: lengan terbuka seperti awal (pendek 38°, panjang 46°, jaket 46°), tidak ditekan ke samping badan. Opsi `from` (jahit dengan lengan terbuka lalu diturunkan), `fill` dan `limb` di `tools/bake.mjs` masih ada tapi tidak dipakai. Satu bake sekitar 4 menit.
+- Bentuk 3D: lengan panjang dan basket dari simulasi kain (lengan 46 dan 32 derajat). Lengan pendek (semua kerah) dan jaket mengambil bentuk dari model GLB di `tools/shapes/` (`tshirt.glb`, `varsity_jacket.glb`, tidak masuk git, simpan sendiri): opsi `glb` di `tools/bake.mjs` mencocokkan tiap potongan pola dengan potongan UV model, lalu kerah dan rib dijahit dengan simulasi. `tools/glb.mjs` membaca GLB. Satu bake sekitar 1 menit (GLB) atau 4 menit (simulasi).
 
 ## Catatan Windows
 
