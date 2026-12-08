@@ -8,18 +8,27 @@ const H = 1.25; // mesh spacing
 
 // theta is the arm angle from the body in the finished drape; with from, the pieces are sewn with the arms at that angle and then lowered.
 // fill and limb make the mannequin fuller; collar is the height of a standing collar in cm.
+// cut gives the body pieces' armhole, shoulder and neckline as half curves in cm (front and back), read from a pattern template.
 // glb takes the shape of the pieces named in map from a garment model (tools/shapes, not in git): each pattern piece is laid over
 // the matching piece of that model through its UV, then held there while collars and ribs are sewn on. split cuts a piece in two
 // halves when the model has it in two (a jacket front, a back with a centre seam); meshes picks the outside layer of the cloth.
 const MODELS = {
   // Short sleeve: measured from the workshop's own CorelDRAW pattern, size M, front with V neck.
+  // oNeck: the O-neck front half from a T-shirt UV template, from the neck point to the centre: 8 cm deep, width kept at nw.
   pendek: { name: 'Lengan pendek', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 44.99, sl: 28, theta: 38, own: true,
-    glb: { file: 'tools/shapes/tshirt.glb', map: ['front', 'back', 'sleeveL', 'sleeveR'], split: ['back'] } },
-  basket: { name: 'Jersey Basket', W: 55, L: 77, nw: 9.5, nf: 14, nb: 4.5, sw: 17, drop: 2.8, arm: 28, sl: 1.9, theta: 32, sleeveless: true },
+    oNeck: [[9.49, 75], [9.17, 74.71], [8.86, 74.07], [8.22, 72.81], [7.59, 71.71], [6.96, 70.81], [6.33, 70.02], [5.69, 69.4], [5.06, 68.82], [4.43, 68.39], [3.8, 68.01], [3.16, 67.71], [2.53, 67.47], [1.9, 67.27], [1.27, 67.17], [0.63, 67.09], [0, 67.03]],
+    glb: { file: 'tools/shapes/tshirt.glb', map: ['front', 'back', 'sleeveL', 'sleeveR'], split: ['back'], band: true } },
+  basket: { name: 'Jersey Basket', W: 55, L: 77, nw: 9.5, nf: 14, nb: 4.5, sw: 17, drop: 2.8, arm: 28, sl: 1.9, theta: 32, from: 32, sleeveless: true,
+    // Outline from a basketball jersey UV template (scoop front neck, high back neck, wide armholes): tools/shapes/basket.json.
+    cut: 'tools/shapes/basket.json' },
   panjang: { name: 'Lengan panjang', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 26, sl: 64, theta: 46, own: true },
   // Jacket: long sleeve body with a standing collar, a full-length zip, a rib waistband and rib cuffs.
   jaket: { name: 'Jaket', W: 60.55, L: 72, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 27, sl: 57, theta: 46, own: true, jacket: true, collar: 6,
     glb: { file: 'tools/shapes/varsity_jacket.glb', meshes: [0], map: ['front', 'back', 'sleeveL', 'sleeveR', 'waist', 'cuffL', 'cuffR'], split: ['front'] } },
+  // Full-zip raglan hoodie, after a hoodie UV template: raglan sleeves up to the neck, a two-piece hood, rib waistband and cuffs.
+  // arm is the armhole depth below the back neck point, rag the distance from the neck to the shoulder joint along the arm.
+  hoodie: { name: 'Hoodie', W: 60.55, L: 64, nw: 10, arm: 23, fdrop: 4, nf: 9, hoodH: 1.12, nb: 2, st: 3.4, sl: 66, rag: 11, bicep: 44, hem: 24, theta: 46, from: 46,
+    sw: 20, fill: 1.06, limb: 1.12, head: true, hoodie: true, jacket: true },
 };
 
 const bez = (a, b, c, d, n = 60) => Array.from({ length: n + 1 }, (_, i) => {
@@ -41,16 +50,63 @@ function resample(p, n) {
 }
 const mir = p => p.map(([x, y]) => [-x, y]).reverse();
 
+const mirPiece = p => Object.fromEntries(Object.entries(p).reverse().map(([k, e]) => [k, mir(e)]));
+const split = (p, ls) => { // cuts a polyline into parts of the given lengths (the last part takes the rest)
+  const r = resample(p, 400), out = []; let i = 0;
+  for (const l of ls.slice(0, -1)) { const part = [r[i]]; let acc = 0; while (i < r.length - 1 && acc + Math.hypot(r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1]) <= l) { acc += Math.hypot(r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1]); part.push(r[++i]); } out.push(part); }
+  out.push(r.slice(i)); return out;
+};
+function hoodiePieces(m) {
+  const w = m.W / 2, L = m.L, ua = [w, L - m.arm], fNp = [m.nw, L - m.fdrop], bNp = [m.nw - .8, L];
+  const rag = np => bez(ua, [ua[0] - 4.5, ua[1] + 1.2], [np[0] + 6, np[1] - 8], np);
+  const fRag = rag(fNp), bRag = rag(bNp);
+  const fNeck = bez(fNp, [fNp[0] - .3, fNp[1] - 4], [fNp[0] * .55, L - m.nf], [0, L - m.nf]), bNeck = bez(bNp, [bNp[0] - 1, bNp[1] - 1.3], [bNp[0] * .5, L - m.nb], [0, L - m.nb]);
+  const side = [[w, 0], ua], nSide = [[-w, ua[1]], [-w, 0]];
+  const front = { hemN: [[-w, 0], [0, 0]], hemP: [[0, 0], [w, 0]], pSide: side, pRag: fRag, neckP: fNeck, neckN: mir(fNeck), nRag: mir(fRag), nSide };
+  const back = { hem: [[-w, 0], [w, 0]], pSide: side, pRag: bRag, neckP: bNeck, neckN: mir(bNeck), nRag: mir(bRag), nSide };
+  // Raglan sleeve: the back edge on +x, the front edge on -x, each as long as the body edge it is sewn to; the top joins the hood.
+  const b = m.bicep / 2, hw = m.hem / 2, base = m.sl - 21;
+  const edge = (sx, len) => { let lo = base + 2, hi = base + 40, e; for (let k = 0; k < 40; k++) { const y = (lo + hi) / 2, t = [sx * m.st, y]; e = bez([sx * b, base], [sx * (b - 4.5), base + 1.2], [sx * (m.st + 6), y - 8], t); if (plen(e) < len) lo = y; else hi = y; } return e; };
+  const eB = edge(1, plen(bRag)), eF = edge(-1, plen(fRag)), BT = eB[eB.length - 1], FT = eF[eF.length - 1];
+  m.sl = Math.max(BT[1], FT[1]);
+  const sleeveL = { hem: [[-hw, 0], [hw, 0]], pUn: [[hw, 0], [b, base]], pRag: eB, top: [BT, FT], nRag: [...eF].reverse(), nUn: [[-b, base], [-hw, 0]] };
+  // Hood side from the template, face edge at x = 0 and the neck edge along the bottom, widened so the neck edge fits the neckline
+  // and made hoodH times taller, so the face edge reaches from the lowered front neck to the forehead.
+  const parts = [plen(fNeck), Math.hypot(BT[0] - FT[0], BT[1] - FT[1]), plen(bNeck)], ln = parts.reduce((a, c) => a + c);
+  const neck0 = bez([0, 0], [9, 1.2], [19, 5.5], [27.8, 12.1]), k = ln / plen(neck0), sc = p => p.map(([x, y]) => [x * k, y * m.hoodH]);
+  const [hF, hS, hB] = split(sc(neck0), parts);
+  const hoodL = { hF, hS, hB, crown: sc(bez([27.8, 12.1], [26.5, 27], [14, 36.5], [0, 34.4])), face: [[0, 34.4], [0, 0]] };
+  const f2 = w * .9, T = f2 * 2, H = 6.5, c = hw * .88, C = 7;
+  return { front, back, sleeveL, sleeveR: mirPiece(sleeveL), hoodL, hoodR: mirPiece(hoodL),
+    waist: { bottom: [[-T, 0], [T, 0]], pEnd: [[T, 0], [T, H]], tR: [[T, H], [f2, H]], tB: [[f2, H], [-f2, H]], tL: [[-f2, H], [-T, H]], nEnd: [[-T, H], [-T, 0]] },
+    cuffL: { bottom: [[-c, 0], [c, 0]], pUn: [[c, 0], [c, C]], top: [[c, C], [-c, C]], nUn: [[-c, C], [-c, 0]] },
+    cuffR: { bottom: [[-c, 0], [c, 0]], pUn: [[c, 0], [c, C]], top: [[c, C], [-c, C]], nUn: [[-c, C], [-c, 0]] } };
+}
+const HOODIE = [
+  ['front', 'pSide', 'back', 'nSide'], ['front', 'nSide', 'back', 'pSide'],
+  ['front', 'pRag', 'sleeveL', 'nRag'], ['back', 'nRag', 'sleeveL', 'pRag'], ['front', 'nRag', 'sleeveR', 'nRag'], ['back', 'pRag', 'sleeveR', 'pRag'],
+  ['sleeveL', 'pUn', 'sleeveL', 'nUn'], ['sleeveR', 'pUn', 'sleeveR', 'nUn'],
+  ['hoodL', 'hF', 'front', 'neckP'], ['hoodL', 'hS', 'sleeveL', 'top'], ['hoodL', 'hB', 'back', 'neckN'],
+  ['hoodR', 'hF', 'front', 'neckN'], ['hoodR', 'hS', 'sleeveR', 'top'], ['hoodR', 'hB', 'back', 'neckP'], ['hoodL', 'crown', 'hoodR', 'crown'],
+];
+
 function pieces(m, neck) {
+  if (m.hoodie) return hoodiePieces(m);
   const w = m.W / 2, tip = [m.sw, m.L - m.drop], ua = [w, m.L - m.drop - m.arm];
   const armhole = bez(ua, [w - (w - m.sw) * .9 - .5, ua[1] + 1.2], [m.sw - 1.8, ua[1] + m.arm * .38], tip);
   // Curves read from the workshop file, in cm from the hem centre (body) and sleeve hem centre.
   const ownArm = [[30.27, 44.6], ...bez([29.37, 44.6], [21.37, 47.93], [24.16, 60.45], [25.34, 70.13])];
   const frontNeck = { v: bez([9.49, 75], [9.27, 73.89], [7.59, 66.72], [0, 62.47]), o: bez([9.49, 75], [9.3, 70.5], [5.6, 65.6], [0, 65.6]), polo: bez([9.49, 75], [9.2, 71.4], [5.5, 67.6], [0, 67.6]) };
   frontNeck.stand = frontNeck.polo;
-  const ownNeck = v => v ? frontNeck[neck] : [...bez([9.49, 75], [9.0, 73.31], [6.18, 72.98], [4.17, 72.93]), [0, 72.93]];
+  const ownNeck = v => v ? (neck === 'o' && m.oNeck) || frontNeck[neck] :[...bez([9.49, 75], [9.0, 73.31], [6.18, 72.98], [4.17, 72.93]), [0, 72.93]];
   const ownCap = h => [...bez([27.46, 18.29 + h], [21.25, 20.01 + h], [17.65, 19.82 + h], [12.2, 24.41 + h]), ...bez([12.2, 24.41 + h], [9.03, 27.37 + h], [4.38, 28.03 + h], [0, 28 + h]).slice(1)];
-  const body = depth => {
+  const cut = m.cut && JSON.parse(fs.readFileSync(m.cut));
+  const body = (depth, part) => {
+    if (cut) {
+      const c = cut[part], np = c.neck[0], ua = c.arm[0];
+      const half = part === 'front' && neck === 'v' ? bez(np, [np[0] * .92, m.L - 5], [np[0] * .45, m.L - 11], [0, m.L - 17]) : c.neck;
+      return { hem: [[-w, 0], [w, 0]], pSide: [[w, 0], ua], pArm: c.arm, pSh: c.sh, neck: [...half, ...mir(half).slice(1)], nSh: mir(c.sh), nArm: mir(c.arm), nSide: [[-ua[0], ua[1]], [-w, 0]] };
+    }
     const np = [m.nw, m.L], half = m.own ? ownNeck(depth > 8) : neck === 'v' && depth > 8 ? bez(np, [8.6, m.L - 5], [4.2, m.L - 10.5], [0, m.L - 15.5]) : bez(np, [m.nw - .6, m.L - depth * .62], [m.nw * .62, m.L - depth], [0, m.L - depth]);
     return {
       hem: [[-w, 0], [w, 0]], pSide: [[w, 0], ua], pArm: m.own ? ownArm : armhole, pSh: [tip, np],
@@ -58,11 +114,11 @@ function pieces(m, neck) {
       nSh: [[-np[0], np[1]], [-tip[0], tip[1]]], nArm: mir(m.own ? ownArm : armhole), nSide: [[-ua[0], ua[1]], [-w, 0]],
     };
   };
-  if (m.sleeveless) { m.bicep = plen(armhole) * 2 * .93; m.hem = m.bicep * .94; m.capH = 0; }
+  const front = body(m.nf, 'front'), back = body(m.nb, 'back');
+  if (m.sleeveless) { m.bicep = (plen(front.pArm) + plen(back.pArm)) * .93; m.hem = m.bicep * .94; m.capH = 0; }
   const b = m.bicep / 2, hw = m.hem / 2, base = m.sl - m.capH;
   const cap = m.own ? ownCap(m.sl - 28) : m.sleeveless ? [[b, m.sl], [0, m.sl]] : bez([b, base], [b * .62, base + .6], [b * .5, m.sl], [0, m.sl]);
   const sleeve = { hem: [[-hw, 0], [hw, 0]], pUn: [[hw, 0], [b, base]], pCap: cap, nCap: mir(cap), nUn: [[-b, base], [-hw, 0]] };
-  const front = body(m.nf), back = body(m.nb);
   const rib = e => { const l = plen(e) * .9 / 2, t = l * .93, h = 2.4; return { bottom: [[-l, 0], [l, 0]], pEnd: [[l, 0], [t, h]], top: [[t, h], [-t, h]], nEnd: [[-t, h], [-l, 0]] }; };
   const out = { front, back, sleeveL: sleeve, sleeveR: sleeve };
   if (neck === 'o' || neck === 'v') return { ...out, ribF: rib(front.neck), ribB: rib(back.neck) };
@@ -94,7 +150,7 @@ const NECK = {
   stand: [['front', 'neckN', 'stand', 'bR'], ['front', 'neckP', 'stand', 'bL'], ['back', 'neck', 'stand', 'bB'], ['stand', 'pEnd', 'stand', 'nEnd']],
 };
 const JACKET = [['front', 'hemN', 'waist', 'tR'], ['front', 'hemP', 'waist', 'tL'], ['back', 'hem', 'waist', 'tB'], ['waist', 'pEnd', 'waist', 'nEnd'], ['sleeveL', 'hem', 'cuffL', 'top'], ['sleeveR', 'hem', 'cuffR', 'top'], ['cuffL', 'pUn', 'cuffL', 'nUn'], ['cuffR', 'pUn', 'cuffR', 'nUn']];
-const seamsOf = (neck, m) => [...(m.jacket ? JACKET : []), ...SEAMS, ...(neck === 'o' || neck === 'v' ? NECK.rib : NECK.stand), ...(neck === 'polo' ? [['leaf', 'top', 'stand', 'top', true]] : [])];
+const seamsOf = (neck, m) => m.hoodie ? [...JACKET, ...HOODIE] : [...(m.jacket ? JACKET : []), ...SEAMS, ...(neck === 'o' || neck === 'v' ? NECK.rib : NECK.stand), ...(neck === 'polo' ? [['leaf', 'top', 'stand', 'top', true]] : [])];
 
 function inside(poly, x, y) {
   let c = false;
@@ -116,7 +172,7 @@ function segDist(poly, x, y) {
 
 // Mannequin as a signed distance field.
 // fill widens the torso and the upper arm, so a looser garment such as the jacket is filled out like on a ghost mannequin.
-function makeBody(theta, fill = 1, limb = 1) {
+function makeBody(theta, fill = 1, limb = 1, head = false) {
   const th = theta * Math.PI / 180, prof = [[60, 17.5, 11.5], [88, 17.5, 11.8], [104, 14.6, 10.3], [122, 16.4, 11.6], [134, 16.2, 10.4], [142, 13, 7.5], [150, 6, 5.5]].map(([y, a, b]) => y < 145 ? [y, a * fill, b * fill] : [y, a, b]);
   const at = y => { let i = 0; while (i < prof.length - 2 && y > prof[i + 1][0]) i++; const [a, b] = [prof[i], prof[i + 1]]; let t = Math.max(0, Math.min(1, (y - a[0]) / (b[0] - a[0]))); t = t * t * (3 - 2 * t); return [a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])]; };
   const cone = (x, y, z, A, ra, B, rb) => { const d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], q = [x - A[0], y - A[1], z - A[2]]; const t = Math.max(0, Math.min(1, (q[0] * d[0] + q[1] * d[1] + q[2] * d[2]) / (d[0] ** 2 + d[1] ** 2 + d[2] ** 2))); return Math.hypot(q[0] - t * d[0], q[1] - t * d[1], q[2] - t * d[2]) - (ra + t * (rb - ra)); };
@@ -131,7 +187,11 @@ function makeBody(theta, fill = 1, limb = 1) {
     if (r < .05) d = -Math.min(a, b);
     d = smin(d, cone(ax, y, z, [3, 143.5, -1], 5.5, S, 5.6 * limb), 3);
     d = smin(d, cone(ax, y, z, [0, 140, -.5], 5.6, [0, 160, 1], 5.2), 3);
-    return smin(d, cone(ax, y, z, S, 5.4 * limb, E, 3.3 + (limb - 1)), 2);
+    d = smin(d, cone(ax, y, z, S, 5.4 * limb, E, 3.3 + (limb - 1)), 2);
+    if (head) { const p = [x / 8.8, (y - 167) / 11.5, (z - 1.5) / 10.2], k0 = Math.hypot(...p), k1 = Math.hypot(x / 77.4, (y - 167) / 132.3, (z - 1.5) / 104); d = Math.min(d, k0 * (k0 - 1) / (k1 || 1e-6));
+      // the face, so the hood opening stays open
+      const f = [x / 7.8, (y - 163) / 12.5, (z - 7) / 6.5], f0 = Math.hypot(...f), f1 = Math.hypot(x / 60.8, (y - 163) / 156.3, (z - 7) / 42.3); d = Math.min(d, f0 * (f0 - 1) / (f1 || 1e-6)); }
+    return d;
   } };
 }
 
@@ -163,7 +223,7 @@ function bake(key, m, neck) {
     info[nm] = { v0: start, vn: pts.length, t0: t0, tn: T.length - t0, outline: poly, box: [x0, y0, x1, y1] };
   }
   const N = V.length, X = new Float64Array(N * 3), Q = new Float64Array(N * 3);
-  const from = m.from ?? m.theta, body = makeBody(from, m.fill, m.limb), { S, th } = body, shY = 148.5;
+  const from = m.from ?? m.theta, body = makeBody(from, m.fill, m.limb, m.head), { S, th } = body, shY = 148.5;
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - .5;
   V.forEach((v, i) => {
     let x, y, z; const { u, v: w } = v;
@@ -178,11 +238,22 @@ function bake(key, m, neck) {
     } else if (v.p === 'waist') {
       const T = P.waist.bottom[1][0], a = u / T * Math.PI * .99;
       x = -Math.sin(a) * 31; z = -Math.cos(a) * 19.5; y = shY - m.L + w - 6.5 - .3;
+    } else if (v.p.startsWith('hood')) {
+      // The hood starts wrapped around the head: its crown seam on the centre plane from the nape over the top to the forehead,
+      // each point as far to its side, around a sphere, as it lies from the crown seam on the pattern.
+      const s = v.p === 'hoodL' ? 1 : -1, cr = P.hoodL.crown, ax = Math.abs(u);
+      let best = 1e9, at = 0, acc = 0;
+      for (let k = 1; k < cr.length; k++) {
+        const [x0, y0] = cr[k - 1], dx = cr[k][0] - x0, dy = cr[k][1] - y0, l = Math.hypot(dx, dy), t = Math.max(0, Math.min(1, ((ax - x0) * dx + (w - y0) * dy) / (l * l))), d = Math.hypot(ax - x0 - t * dx, w - y0 - t * dy);
+        if (d < best) { best = d; at = acc + t * l; } acc += l;
+      }
+      const R = 12.2, span = acc / R, psi = (125 * Math.PI / 180) - at / acc * span, lat = Math.min(best / R, 1.75);
+      x = s * Math.sin(lat) * R; y = 167 + Math.cos(lat) * R * Math.cos(psi); z = 1.5 - Math.cos(lat) * R * Math.sin(psi);
     } else if (v.p.startsWith('rib')) {
       const s = v.p === 'ribF' ? 1 : -1, hb = info[v.p].box[2], a = u / hb * Math.PI / 2;
       x = s * Math.sin(a) * 9; z = s * Math.cos(a) * 9; y = shY + 1 + w - (s > 0 ? 5 * Math.cos(a) : 0);
     } else {
-      const cuff = v.p.startsWith('cuff'), s = v.p === 'sleeveL' || v.p === 'cuffL' ? 1 : -1, along = cuff ? m.sl + 7 - w : m.sl - w; // distance from cap top
+      const cuff = v.p.startsWith('cuff'), s = v.p === 'sleeveL' || v.p === 'cuffL' ? 1 : -1, along = (cuff ? m.sl + 7 - w : m.sl - w) - (m.rag || 0); // distance from cap top
       const r = cuff ? 4.6 : (m.sleeveless ? m.bicep / 6 : 9) - (m.sl > 40 ? along * .05 : 0), a = u / (cuff ? P.cuffL.bottom[1][0] : m.bicep / 2) * Math.PI * .95;
       // a = 0 faces up and outward, perpendicular to the arm axis
       const dx = Math.sin(th), dy = -Math.cos(th), nx = Math.cos(th), ny = Math.sin(th);
@@ -236,6 +307,9 @@ function bake(key, m, neck) {
   for (let r = 0; r < 2; r++) { const c = seamNear.slice(); for (const [a, b] of stretch) { if (c[a]) seamNear[b] = 1; if (c[b]) seamNear[a] = 1; } }
 
   let grip = 0; // friction against the mannequin, switched on once the pieces are sewn
+  // A hood's face edge stays out of the face opening: an ellipse in front view, 15 cm wide and 26 cm high.
+  const faceEdge = m.hoodie ? [...edgeIdx.hoodLface, ...edgeIdx.hoodRface] : [];
+  const openFace = () => { for (const v of faceEdge) { const i = rep[v] * 3, ex = X[i] / 7.5, ey = (X[i + 1] - 163) / 13, r = Math.hypot(ex, ey); if (X[i + 2] < 0 || r >= 1) continue; const k = 1 / Math.max(r, .05); if (r < .05) { X[i] = (V[v].p === 'hoodL' ? 1 : -1) * 7.5; continue; } X[i] *= k; X[i + 1] = 163 + (X[i + 1] - 163) * k; } };
   const step = (g, damp, iters, sk, bk, self) => {
     for (let i = 0; i < N; i++) if (rep[i] === i && !fix[i] && (leafOn || !isLeaf(i))) for (let k = 0; k < 3; k++) {
       const o = i * 3 + k; let vel = (X[o] - Q[o]) * damp; vel = Math.max(-1, Math.min(1, vel)); Q[o] = X[o]; X[o] += vel - (k === 1 ? g : 0);
@@ -255,12 +329,15 @@ function bake(key, m, neck) {
       if (grip) { const n = [gx / gl, gy / gl, gz / gl], dv = [0, 1, 2].map(k => X[o + k] - Q[o + k]), dn = dv[0] * n[0] + dv[1] * n[1] + dv[2] * n[2]; for (let k = 0; k < 3; k++) X[o + k] -= (dv[k] - dn * n[k]) * grip; }
       for (let k = 0; k < 3; k++) Q[o + k] += (X[o + k] - Q[o + k]) * .7;
     }
+    if (faceEdge.length) openFace();
   };
   // Takes the shape of the mapped pieces from a garment model. Each piece (or half piece) is matched to one UV island of the model
   // and one of the eight ways to lay it over that island, whichever puts its vertices closest to where they were sewn.
   // Its vertices then take the 3D place of their UV point, slide on the model surface until the cloth is even, and are held there.
   const fromGlb = g => {
-    const isl = loadGlb(g.file, g.meshes).filter((q, i, a) => q.area3 > a[0].area3 * .02), big = isl[0];
+    const all = loadGlb(g.file, g.meshes), isl = all.filter((q, i, a) => q.area3 > a[0].area3 * .02), big = isl[0];
+    // With band, the neck rib lies on the model's own neck band: its thin island highest on the body.
+    const neckBand = g.band ? all.filter(q => (q.box[3] - q.box[1]) < (q.box[2] - q.box[0]) * .1).sort((a, b) => b.centre[1] - a.centre[1])[0] : null;
     const k = Math.sqrt(isl.reduce((t, q) => t + q.area3, 0) / isl.reduce((t, q) => t + q.area, 0));
     const body = ['front', 'back'].map(n => info[n].box[3] - info[n].box[1]), s = Math.max(...body) / ((big.box[3] - big.box[1]) * k);
     // Model units to cm: scaled like the pattern, centred, with the top of its biggest body piece where the sewn body ends.
@@ -268,7 +345,7 @@ function bake(key, m, neck) {
     for (const q of isl) for (let i = 0; i < q.tri.length; i += 3) for (let d = 0; d < 3; d++) { lo[d] = Math.min(lo[d], q.tri[i + d]); hi[d] = Math.max(hi[d], q.tri[i + d]); }
     for (let i = 1; i < big.tri.length; i += 3) top = Math.max(top, big.tri[i]);
     let sewnTop = -1e9; for (let i = 0; i < N; i++) if (V[i].p === 'front' || V[i].p === 'back') sewnTop = Math.max(sewnTop, X[rep[i] * 3 + 1]);
-    for (const q of isl) for (let i = 0; i < q.tri.length; i += 3) { q.tri[i] = (q.tri[i] - (lo[0] + hi[0]) / 2) * s; q.tri[i + 1] = (q.tri[i + 1] - top) * s + sewnTop; q.tri[i + 2] = (q.tri[i + 2] - (lo[2] + hi[2]) / 2) * s; }
+    for (const q of neckBand && !isl.includes(neckBand) ? [...isl, neckBand] : isl) for (let i = 0; i < q.tri.length; i += 3) { q.tri[i] =(q.tri[i] - (lo[0] + hi[0]) / 2) * s; q.tri[i + 1] = (q.tri[i + 1] - top) * s + sewnTop; q.tri[i + 2] = (q.tri[i + 2] - (lo[2] + hi[2]) / 2) * s; }
     // UV lookup per island: the 3D point at a UV point, or at the nearest point of the island when it falls outside.
     for (const q of isl) {
       const G = 48, [x0, y0, x1, y1] = q.box, cw = (x1 - x0) / G, ch = (y1 - y0) / G, cells = Array.from({ length: G * G }, () => []);
@@ -340,7 +417,39 @@ function bake(key, m, neck) {
     for (const r of sum.keys()) fix[r] = 1;
     // Collars and ribs settle on the held body.
     grip = 0;
-    for (let it = 0; it < 300; it++) step(.01, .85, 9, 0, .06, it % 2 === 0);
+    if (!neckBand) { for (let it = 0; it < 300; it++) step(.01, .85, 9, 0, .06, it % 2 === 0); return; }
+    // The free rib vertices are pulled onto the neck band after every step, so the rib lies flat with the shoulders.
+    // A V neck goes below the model's round band: there the rib lies on the model's body pieces instead.
+    const surf = neck === 'v' ? [neckBand, ...new Set([...sum.values()].flatMap(a => [...a[4]].map(q => isl[q])))] : [neckBand];
+    const bt = new Float64Array(surf.reduce((t, q) => t + q.tri.length, 0)); let off = 0; for (const q of surf) { bt.set(q.tri, off); off += q.tri.length; }
+    const bg = new Map(), cell = 2, key3 = (x, y, z) => (x + 500) * 1e6 + (y + 500) * 1e3 + (z + 500);
+    for (let t = 0; t < bt.length / 9; t++) {
+      const o = t * 9, l3 = [0, 1, 2].map(d => Math.floor(Math.min(bt[o + d], bt[o + 3 + d], bt[o + 6 + d]) / cell)), h3 = [0, 1, 2].map(d => Math.floor(Math.max(bt[o + d], bt[o + 3 + d], bt[o + 6 + d]) / cell));
+      for (let a = l3[0]; a <= h3[0]; a++) for (let b = l3[1]; b <= h3[1]; b++) for (let c = l3[2]; c <= h3[2]; c++) { const kk = key3(a, b, c); (bg.get(kk) || bg.set(kk, []).get(kk)).push(t); }
+    }
+    const closest = (p, a, b, c) => { // nearest point of triangle abc to p
+      const ab = [0, 1, 2].map(d => b[d] - a[d]), ac = [0, 1, 2].map(d => c[d] - a[d]), ap = [0, 1, 2].map(d => p[d] - a[d]), dt = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+      const d1 = dt(ab, ap), d2 = dt(ac, ap); if (d1 <= 0 && d2 <= 0) return a;
+      const bp = [0, 1, 2].map(d => p[d] - b[d]), d3 = dt(ab, bp), d4 = dt(ac, bp); if (d3 >= 0 && d4 <= d3) return b;
+      const vc = d1 * d4 - d3 * d2; if (vc <= 0 && d1 >= 0 && d3 <= 0) { const v = d1 / (d1 - d3); return a.map((x, d) => x + v * ab[d]); }
+      const cp = [0, 1, 2].map(d => p[d] - c[d]), d5 = dt(ab, cp), d6 = dt(ac, cp); if (d6 >= 0 && d5 <= d6) return c;
+      const vb = d5 * d2 - d1 * d6; if (vb <= 0 && d2 >= 0 && d6 <= 0) { const w = d2 / (d2 - d6); return a.map((x, d) => x + w * ac[d]); }
+      const va = d3 * d6 - d5 * d4; if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) { const w = (d4 - d3) / (d4 - d3 + d5 - d6); return b.map((x, d) => x + w * (c[d] - b[d])); }
+      const dn = 1 / (va + vb + vc), v = vb * dn, w = vc * dn; return a.map((x, d) => x + ab[d] * v + ac[d] * w);
+    };
+    const ribs = []; for (let i = 0; i < N; i++) if (rep[i] === i && !fix[i] && V[i].p.startsWith('rib')) ribs.push(i);
+    const toBand = r => {
+      const p = [X[r * 3], X[r * 3 + 1], X[r * 3 + 2]], c0 = p.map(x => Math.floor(x / cell)); let best = null, bd = 1e18;
+      for (let rad = 1; rad <= 4 && !best; rad++) for (let a = -rad; a <= rad; a++) for (let b = -rad; b <= rad; b++) for (let c = -rad; c <= rad; c++) {
+        const L = bg.get(key3(c0[0] + a, c0[1] + b, c0[2] + c)); if (!L) continue;
+        for (const t of L) { const o = t * 9, h = closest(p, [bt[o], bt[o + 1], bt[o + 2]], [bt[o + 3], bt[o + 4], bt[o + 5]], [bt[o + 6], bt[o + 7], bt[o + 8]]), d = (h[0] - p[0]) ** 2 + (h[1] - p[1]) ** 2 + (h[2] - p[2]) ** 2; if (d < bd) { bd = d; best = h; } }
+      }
+      return best;
+    };
+    for (let it = 0; it < 300; it++) {
+      step(.01, .85, 9, 0, .06, it % 2 === 0);
+      for (const r of ribs) { const h = toBand(r); if (h) for (let d = 0; d < 3; d++) X[r * 3 + d] = Q[r * 3 + d] = h[d]; }
+    }
   };
   const gap = () => Math.max(...seams.map(([a, b]) => Math.hypot(X[a * 3] - X[b * 3], X[a * 3 + 1] - X[b * 3 + 1], X[a * 3 + 2] - X[b * 3 + 2])));
   for (let s = 0; s < 260; s++) step(.004, .85, 6, .05 + .6 * s / 260, .05, false);
@@ -380,6 +489,7 @@ function bake(key, m, neck) {
   return { name: m.name, sleeveless: !!m.sleeveless, W: m.W, L: m.L, sl: m.sl, hem: m.hem, pieces: info, pos: b64(pos), uv: b64(uv), idx: b64(idx), weld: b64(weld) };
 }
 const [key, neck] = (process.argv[2] || '').split('-');
-if (MODELS[key]?.jacket && neck !== 'stand') throw new Error('jaket memakai kerah berdiri: node tools/bake.mjs jaket-stand');
-if (!MODELS[key] || !['o', 'v', 'polo', 'stand'].includes(neck)) throw new Error('usage: node tools/bake.mjs pendek|panjang|basket - o|v|polo|stand, for example pendek-o');
+if (MODELS[key]?.hoodie && neck !== 'hood') throw new Error('hoodie memakai tudung: node tools/bake.mjs hoodie-hood');
+if (MODELS[key]?.jacket && !MODELS[key].hoodie && neck !== 'stand') throw new Error('jaket memakai kerah berdiri: node tools/bake.mjs jaket-stand');
+if (!MODELS[key] || !['o', 'v', 'polo', 'stand', 'hood'].includes(neck)) throw new Error('usage: node tools/bake.mjs pendek|panjang|basket - o|v|polo|stand, for example pendek-o');
 fs.writeFileSync(`client/src/engine/models/${key}-${neck}.json`, JSON.stringify({ ...bake(key, MODELS[key], neck), neck }));

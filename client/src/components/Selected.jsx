@@ -11,6 +11,7 @@ const PLACES = [
 // Places that exist on the current collar.
 function collarPlaces(m) {
   const at = (n, k) => () => { const b = m.pieces[n].box; return [n, b[2] * k, (b[1] + b[3]) / 2]; };
+  if (m.pieces.hoodL) { const mid = n => () => { const b = m.pieces[n].box; return [n, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 10]; }; return [['Tudung kanan', mid('hoodR')], ['Tudung kiri', mid('hoodL')]]; }
   if (m.pieces.leaf) return [['Daun kerah kanan', at('leaf', .74)], ['Daun kerah kiri', at('leaf', -.74)], ['Daun kerah belakang', at('leaf', 0)], ['Kaki kerah', at('stand', 0)]];
   if (m.pieces.stand) return [['Kerah kanan', at('stand', .62)], ['Kerah kiri', at('stand', -.62)], ['Kerah belakang', at('stand', 0)]];
   return [['Kerah depan kanan', at('ribF', -.45)], ['Kerah depan kiri', at('ribF', .45)], ['Kerah belakang', at('ribB', 0)]];

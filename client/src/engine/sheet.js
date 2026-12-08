@@ -3,16 +3,16 @@ import { paintSkin } from './skin.js';
 
 const files = import.meta.glob('./models/*.json');
 export const RAW = {};
-export const COLLARS = { o: { name: 'O-Neck', neck: 'o' }, v: { name: 'V-Neck', neck: 'v' }, silang: { name: 'V-Neck silang', neck: 'v' }, polo: { name: 'Polo', neck: 'polo' }, sanghai: { name: 'Sanghai zipper', neck: 'stand' } };
-export const PRODUCTS = { pendek: { name: 'Lengan pendek' }, panjang: { name: 'Lengan panjang' }, basket: { name: 'Basket' }, jaket: { name: 'Jaket' } };
-// A jacket always has a standing collar with a zip; a basketball jersey has an open neck.
-export const collarsFor = key => key === 'jaket' ? ['sanghai'] : Object.keys(COLLARS).filter(c => key !== 'basket' || COLLARS[c].neck === 'o' || COLLARS[c].neck === 'v');
+export const COLLARS = { o: { name: 'O-Neck', neck: 'o' }, v: { name: 'V-Neck', neck: 'v' }, silang: { name: 'V-Neck silang', neck: 'v' }, polo: { name: 'Polo', neck: 'polo' }, sanghai: { name: 'Sanghai zipper', neck: 'stand' }, hood: { name: 'Tudung', neck: 'hood' } };
+export const PRODUCTS = { pendek: { name: 'Lengan pendek' }, panjang: { name: 'Lengan panjang' }, basket: { name: 'Basket' }, jaket: { name: 'Jaket' }, hoodie: { name: 'Hoodie' } };
+// A jacket always has a standing collar with a zip, a hoodie its hood; a basketball jersey has an open neck.
+export const collarsFor = key => key === 'jaket' ? ['sanghai'] : key === 'hoodie' ? ['hood'] : Object.keys(COLLARS).filter(c => c !== 'hood' && (key !== 'basket' || COLLARS[c].neck === 'o' || COLLARS[c].neck === 'v'));
 export const fitCollar = (key, c) => { const ok = collarsFor(key); return ok.includes(c) ? c : ok.includes('v') ? 'v' : ok[0]; };
 export const rawKey = (key, collar) => `${key}-${COLLARS[collar].neck}`;
 export async function loadModel(key, collar) { const id = rawKey(key, collar); if (!RAW[id]) RAW[id] = (await files[`./models/${id}.json`]()).default; return RAW[id]; }
 export const SIZES = ['S', 'M', 'L', 'XL', 'XXL', '3XL'];
 const grade = s => { const k = SIZES.indexOf(s) - 1; return [1 + k * .037, 1 + k * .028]; }; // the base pattern is size M
-const PIECE_NAME = { front: 'Depan', back: 'Belakang', sleeveR: 'Lengan kanan', sleeveL: 'Lengan kiri', ribF: 'Kerah depan', ribB: 'Kerah belakang', stand: 'Kaki kerah', leaf: 'Daun kerah', waist: 'Rib pinggang', cuffR: 'Rib manset kanan', cuffL: 'Rib manset kiri' };
+const PIECE_NAME = { front: 'Depan', back: 'Belakang', sleeveR: 'Lengan kanan', sleeveL: 'Lengan kiri', ribF: 'Kerah depan', ribB: 'Kerah belakang', stand: 'Kaki kerah', leaf: 'Daun kerah', waist: 'Rib pinggang', cuffR: 'Rib manset kanan', cuffL: 'Rib manset kiri', hoodR: 'Tudung kanan', hoodL: 'Tudung kiri' };
 export const PIECES = Object.keys(PIECE_NAME);
 export const livePieces = () => Object.keys(layout().at);
 export const pieceName = n => model().sleeveless && n.startsWith('sleeve') ? (n === 'sleeveR' ? 'List lengan kanan' : 'List lengan kiri') : PIECE_NAME[n];
@@ -38,7 +38,7 @@ export function modelOf(key, size, collar) {
     pieces[n] = { v0: p.v0, vn: p.vn, sx, sy, outline: p.outline.map(([x, y]) => [x * sx, y * sy]), box: [p.box[0] * sx, p.box[1] * sy, p.box[2] * sx, p.box[3] * sy] };
   }
   const mid = pieces.front.outline.filter(([x, y]) => Math.abs(x) < .9 && y > raw.L * ky * .5), m = { key, rawKey: rk, raw, kx, ky, sleeveless: raw.sleeveless, name: PRODUCTS[key].name, size, W: raw.W * kx, L: raw.L * ky, sl: raw.sleeveless ? 0 : raw.sl * ky, pieces, jacket: !!raw.pieces.waist, neckY: Math.min(...mid.map(q => q[1])) };
-  const g = 5, P = pieces, dim = n => [P[n].box[2] - P[n].box[0], P[n].box[3] - P[n].box[1]], at = {}, t = Object.keys(P).filter(neckTrim);
+  const g = 5, P = pieces, dim = n => [P[n].box[2] - P[n].box[0], P[n].box[3] - P[n].box[1]], at = {}, t = Object.keys(P).filter(n => neckTrim(n) || n.startsWith('hood')).sort((a, b) => (b === 'hoodR') - (a === 'hoodR')); // a hood takes the collar row, right side first like the sleeves
   const cw = Math.max(dim('front')[0], dim('sleeveL')[0]), slY = g + Math.max(...t.map(n => dim(n)[1])) + 8, bdY = slY + dim('sleeveL')[1] + 8;
   const put = (n, col, y) => { at[n] = [g + cw / 2 + col * (cw + g), y + P[n].box[3]]; };
   t.forEach((n, i) => put(n, i, g)); put('sleeveR', 0, slY); put('sleeveL', 1, slY); put('front', 0, bdY); put('back', 1, bdY);
@@ -214,6 +214,8 @@ export function paintAtlas(cv, inside = false) {
 function moveCollarArt(l, from, to) {
   if (to.pieces[l.piece]) return; const a = from.pieces[l.piece]?.box, strip = to.pieces.leaf ? 'leaf' : to.pieces.stand ? 'stand' : null;
   let piece = 'front', x = 0;
+  // A model without collar parts (a hoodie) takes collar art at the top of the back.
+  if (neckTrim(l.piece) && !Object.keys(to.pieces).some(neckTrim)) { const b = to.pieces.back.box; l.piece = 'back'; l.x = 0; l.y = b[3] - 8; l.moved = true; return; }
   if (neckTrim(l.piece)) {
     // rel runs along the whole neck: 0 at the back centre, 1 at the front centre on the wearer's right, -1 on the left.
     const q = a ? Math.max(-1, Math.min(1, l.x / a[2])) : 0, rel = l.piece === 'ribB' ? q * .45 : l.piece === 'ribF' ? -(Math.sign(q) || 1) * (.45 + .55 * (1 - Math.abs(q))) : q;
