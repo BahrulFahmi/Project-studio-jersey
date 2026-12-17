@@ -1,1 +1,260 @@
-{ "products": { "pendek": { "price": null }, "panjang": { "price": null }, "basket": { "price": null }, "jaket": { "price": null } } }
+{
+  "note": "Harga awal: contoh dari daftar harga kalzasport.com (Desember 2026). Ganti lewat halaman admin (#admin). Semua dalam rupiah per pcs.",
+  "products": {
+    "pendek": {
+      "price": 120000,
+      "photos": {
+        "depan": "/landing/pendek-depan.webp",
+        "belakang": "/landing/pendek-belakang.webp",
+        "samping": "/landing/pendek-samping.webp"
+      }
+    },
+    "panjang": {
+      "price": 130000,
+      "photos": {
+        "depan": "/landing/panjang-depan.webp",
+        "belakang": "/landing/panjang-belakang.webp",
+        "samping": "/landing/panjang-samping.webp"
+      }
+    },
+    "basket": {
+      "price": 130000,
+      "photos": {
+        "depan": "/landing/basket-depan.webp",
+        "belakang": "/landing/basket-belakang.webp",
+        "samping": "/landing/basket-samping.webp"
+      }
+    },
+    "jaket": {
+      "price": 230000,
+      "collarIncluded": true,
+      "photos": {
+        "depan": "/landing/jaket-depan.webp",
+        "belakang": "/landing/jaket-belakang.webp",
+        "samping": "/landing/jaket-samping.webp"
+      }
+    },
+    "hoodie": {
+      "price": 280000,
+      "collarIncluded": true
+    }
+  },
+  "collars": {
+    "o": 0,
+    "v": 0,
+    "silang": 0,
+    "polo": 15000,
+    "sanghai": 15000,
+    "hood": 0
+  },
+  "fabricGroups": [
+    {
+      "name": "Medium",
+      "days": "10-15 hari kerja",
+      "express": false,
+      "fabrics": [
+        [
+          "Rubik",
+          0
+        ],
+        [
+          "Puma",
+          0
+        ],
+        [
+          "Avero",
+          0
+        ]
+      ]
+    },
+    {
+      "name": "Premium",
+      "days": "7-10 hari kerja",
+      "express": true,
+      "fabrics": [
+        [
+          "Milano",
+          20000
+        ],
+        [
+          "Airwave",
+          20000
+        ]
+      ]
+    },
+    {
+      "name": "Super",
+      "days": "7-10 hari kerja",
+      "express": true,
+      "fabrics": [
+        [
+          "Embos",
+          25000
+        ],
+        [
+          "Jacquard",
+          25000
+        ]
+      ]
+    }
+  ],
+  "sizes": {
+    "S": 0,
+    "M": 0,
+    "L": 0,
+    "XL": 0,
+    "XXL": 5000,
+    "3XL": 10000
+  },
+  "express": {
+    "upTo": 12,
+    "small": 15000,
+    "large": 10000
+  },
+  "smallOrder": {
+    "under": 6,
+    "fee": 50000
+  },
+  "examples": [
+    {
+      "id": "harian",
+      "label": "Kaos Harian",
+      "use": "Harian",
+      "model": "pendek",
+      "collar": "o",
+      "fabric": "Rubik",
+      "body": "#2f4a3a",
+      "accent": "#e9e4d4",
+      "ink": "#e9e4d4",
+      "pattern": "plain",
+      "chest": "CHTTN",
+      "team": "",
+      "name": "",
+      "number": ""
+    },
+    {
+      "id": "gowes",
+      "label": "Jersey Gowes",
+      "use": "Sepeda",
+      "model": "panjang",
+      "collar": "v",
+      "fabric": "Airwave",
+      "body": "#f2f4f8",
+      "accent": "#ff5a1f",
+      "ink": "#12172a",
+      "pattern": "fade",
+      "chest": "RIDE",
+      "team": "",
+      "name": "",
+      "number": ""
+    },
+    {
+      "id": "retro",
+      "label": "Jersey Retro",
+      "use": "Nongkrong",
+      "model": "pendek",
+      "collar": "polo",
+      "fabric": "Milano",
+      "body": "#7a1626",
+      "accent": "#e8d9b0",
+      "ink": "#e8d9b0",
+      "pattern": "stripes",
+      "chest": "1998",
+      "team": "",
+      "name": "",
+      "number": "98"
+    },
+    {
+      "id": "lari",
+      "label": "Kaos Lari",
+      "use": "Olahraga",
+      "model": "pendek",
+      "collar": "v",
+      "fabric": "Puma",
+      "body": "#111318",
+      "accent": "#c6ff3d",
+      "ink": "#c6ff3d",
+      "pattern": "pin",
+      "chest": "RUN CLUB",
+      "team": "",
+      "name": "",
+      "number": ""
+    },
+    {
+      "id": "nama",
+      "label": "Jersey Nama Sendiri",
+      "use": "Hadiah",
+      "model": "pendek",
+      "collar": "v",
+      "fabric": "Milano",
+      "body": "#b81d27",
+      "accent": "#15171c",
+      "ink": "#ffffff",
+      "pattern": "band",
+      "chest": "",
+      "team": "",
+      "name": "ADIT",
+      "number": "7"
+    },
+    {
+      "id": "garis",
+      "label": "Kaos Garis",
+      "use": "Harian",
+      "model": "pendek",
+      "collar": "o",
+      "fabric": "Rubik",
+      "body": "#f5efe2",
+      "accent": "#1b2b6b",
+      "ink": "#1b2b6b",
+      "pattern": "hoops",
+      "chest": "",
+      "team": "",
+      "name": "",
+      "number": ""
+    },
+    {
+      "id": "basket",
+      "label": "Jersey Basket",
+      "use": "Main santai",
+      "model": "basket",
+      "collar": "v",
+      "fabric": "Airwave",
+      "body": "#13235c",
+      "accent": "#ff7a1a",
+      "alt": "#ffffff",
+      "ink": "#ffffff",
+      "pattern": "split",
+      "chest": "",
+      "team": "BORNEO",
+      "name": "RIZKY",
+      "number": "23"
+    },
+    {
+      "id": "esport",
+      "label": "Jersey Esport",
+      "use": "Gaming",
+      "model": "panjang",
+      "collar": "v",
+      "fabric": "Embos",
+      "body": "#101116",
+      "accent": "#8b5cff",
+      "alt": "#ffffff",
+      "ink": "#ffffff",
+      "pattern": "chevron",
+      "chest": "",
+      "team": "NUSA",
+      "name": "ZEN",
+      "number": "01"
+    }
+  ],
+  "gallery": [],
+  "contact": {
+    "whatsapp": "",
+    "instagram": "",
+    "email": "",
+    "address": "",
+    "hours": "",
+    "maps": "",
+    "note": ""
+  }
+}

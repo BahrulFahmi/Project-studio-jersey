@@ -13,15 +13,16 @@ const H = 1.25; // mesh spacing
 // the matching piece of that model through its UV, then held there while collars and ribs are sewn on. split cuts a piece in two
 // halves when the model has it in two (a jacket front, a back with a centre seam); meshes picks the outside layer of the cloth.
 const MODELS = {
-  // Short sleeve: measured from the workshop's own CorelDRAW pattern, size M, front with V neck.
+  // Short sleeve: drafted from the workshop's own CorelDRAW pattern, size M, front with V neck, then fitted to Kalzasport's
+  // Reguler Fit size M (chest 104, length 71, short sleeve 24, long sleeve 58).
   // oNeck: the O-neck front half from a T-shirt UV template, from the neck point to the centre: 8 cm deep, width kept at nw.
-  pendek: { name: 'Lengan pendek', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 44.99, sl: 28, theta: 38, own: true,
+  pendek: { name: 'Lengan pendek', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 44.99, sl: 28, theta: 38, own: true, fit: { W: 52, L: 71, sl: 24 },
     oNeck: [[9.49, 75], [9.17, 74.71], [8.86, 74.07], [8.22, 72.81], [7.59, 71.71], [6.96, 70.81], [6.33, 70.02], [5.69, 69.4], [5.06, 68.82], [4.43, 68.39], [3.8, 68.01], [3.16, 67.71], [2.53, 67.47], [1.9, 67.27], [1.27, 67.17], [0.63, 67.09], [0, 67.03]],
     glb: { file: 'tools/shapes/tshirt.glb', map: ['front', 'back', 'sleeveL', 'sleeveR'], split: ['back'], band: true } },
   basket: { name: 'Jersey Basket', W: 55, L: 77, nw: 9.5, nf: 14, nb: 4.5, sw: 17, drop: 2.8, arm: 28, sl: 1.9, theta: 32, from: 32, sleeveless: true,
     // Outline from a basketball jersey UV template (scoop front neck, high back neck, wide armholes): tools/shapes/basket.json.
     cut: 'tools/shapes/basket.json' },
-  panjang: { name: 'Lengan panjang', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 26, sl: 64, theta: 46, own: true },
+  panjang: { name: 'Lengan panjang', W: 60.55, L: 75, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 26, sl: 64, theta: 46, own: true, fit: { W: 52, L: 71, sl: 58 } },
   // Jacket: long sleeve body with a standing collar, a full-length zip, a rib waistband and rib cuffs.
   jaket: { name: 'Jaket', W: 60.55, L: 72, nw: 9.49, nf: 12.53, nb: 2.07, sw: 25.34, drop: 4.87, arm: 25.53, capH: 9.71, bicep: 54.92, hem: 27, sl: 57, theta: 46, own: true, jacket: true, collar: 6,
     glb: { file: 'tools/shapes/varsity_jacket.glb', meshes: [0], map: ['front', 'back', 'sleeveL', 'sleeveR', 'waist', 'cuffL', 'cuffR'], split: ['front'] } },
@@ -119,6 +120,14 @@ function pieces(m, neck) {
   const b = m.bicep / 2, hw = m.hem / 2, base = m.sl - m.capH;
   const cap = m.own ? ownCap(m.sl - 28) : m.sleeveless ? [[b, m.sl], [0, m.sl]] : bez([b, base], [b * .62, base + .6], [b * .5, m.sl], [0, m.sl]);
   const sleeve = { hem: [[-hw, 0], [hw, 0]], pUn: [[hw, 0], [b, base]], pCap: cap, nCap: mir(cap), nUn: [[-b, base], [-hw, 0]] };
+  // fit resizes the drafted pieces to finished measurements (front width W, body length L, sleeve length sl), keeping their curves:
+  // the body by width and length, the sleeve cap like the armhole it is sewn to, the sleeve below the cap to the new length.
+  if (m.fit) {
+    const kx = m.fit.W / m.W, ky = m.fit.L / m.L, nb = m.fit.sl - (m.sl - base) * ky;
+    for (const p of [front, back]) for (const e in p) p[e] = p[e].map(([x, y]) => [x * kx, y * ky]);
+    for (const e in sleeve) sleeve[e] = sleeve[e].map(([x, y]) => [x * kx, y <= base ? y * nb / base : nb + (y - base) * ky]);
+    m.girth = kx / ky; m.W = m.fit.W; m.L = m.fit.L; m.sl = m.fit.sl; m.bicep *= kx; m.hem *= kx; m.sw *= kx; m.fit = null;
+  }
   const rib = e => { const l = plen(e) * .9 / 2, t = l * .93, h = 2.4; return { bottom: [[-l, 0], [l, 0]], pEnd: [[l, 0], [t, h]], top: [[t, h], [-t, h]], nEnd: [[-t, h], [-l, 0]] }; };
   const out = { front, back, sleeveL: sleeve, sleeveR: sleeve };
   if (neck === 'o' || neck === 'v') return { ...out, ribF: rib(front.neck), ribB: rib(back.neck) };
@@ -344,8 +353,9 @@ function bake(key, m, neck) {
     let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9], top = -1e9;
     for (const q of isl) for (let i = 0; i < q.tri.length; i += 3) for (let d = 0; d < 3; d++) { lo[d] = Math.min(lo[d], q.tri[i + d]); hi[d] = Math.max(hi[d], q.tri[i + d]); }
     for (let i = 1; i < big.tri.length; i += 3) top = Math.max(top, big.tri[i]);
+    const gw = m.girth || 1; // a fitted pattern is narrower or wider than the model for its length
     let sewnTop = -1e9; for (let i = 0; i < N; i++) if (V[i].p === 'front' || V[i].p === 'back') sewnTop = Math.max(sewnTop, X[rep[i] * 3 + 1]);
-    for (const q of neckBand && !isl.includes(neckBand) ? [...isl, neckBand] : isl) for (let i = 0; i < q.tri.length; i += 3) { q.tri[i] =(q.tri[i] - (lo[0] + hi[0]) / 2) * s; q.tri[i + 1] = (q.tri[i + 1] - top) * s + sewnTop; q.tri[i + 2] = (q.tri[i + 2] - (lo[2] + hi[2]) / 2) * s; }
+    for (const q of neckBand && !isl.includes(neckBand) ? [...isl, neckBand] : isl) for (let i = 0; i < q.tri.length; i += 3) { q.tri[i] = (q.tri[i] - (lo[0] + hi[0]) / 2) * s * gw; q.tri[i + 1] = (q.tri[i + 1] - top) * s + sewnTop; q.tri[i + 2] = (q.tri[i + 2] - (lo[2] + hi[2]) / 2) * s * gw; }
     // UV lookup per island: the 3D point at a UV point, or at the nearest point of the island when it falls outside.
     for (const q of isl) {
       const G = 48, [x0, y0, x1, y1] = q.box, cw = (x1 - x0) / G, ch = (y1 - y0) / G, cells = Array.from({ length: G * G }, () => []);

@@ -6,8 +6,17 @@ import Header from './components/Header.jsx';
 import Dialogs from './components/Dialogs.jsx';
 import Design from './steps/Editor.jsx';
 import Order from './steps/Order.jsx';
+import Landing from './steps/Landing.jsx';
+import Products from './steps/Products.jsx';
+import Prices from './steps/Prices.jsx';
+import Contact from './steps/Contact.jsx';
+import { lazy, Suspense } from 'react';
+const Admin = lazy(() => import('./steps/Admin.jsx'));
 
 const STEPS = [['desain', 'Desain'], ['pesanan', 'Pesanan']];
+// Shop pages. A hash may carry more after a slash (#produk/jaket opens that product), so only the first part picks the page.
+const SITE = { beranda: Landing, produk: Products, harga: Prices, kontak: Contact };
+const route = () => { const h = location.hash.slice(1).split('/')[0]; return h === 'login' ? 'admin' : STEPS.some(s => s[0] === h) || SITE[h] || h === 'admin' ? h : 'beranda'; };
 let nudgeT;
 function onKey(e) {
   if (!ui.ready || ui.step !== 'desain') return;
@@ -29,7 +38,7 @@ function onKey(e) {
 export default function App() {
   const v = useStudio();
   useEffect(() => {
-    const hash = () => { const h = location.hash.slice(1); if (STEPS.some(s => s[0] === h)) setUi({ step: h }); };
+    const hash = () => { const step = route(); if (step !== ui.step && SITE[step]) scrollTo(0, 0); setUi({ step }); };
     const paste = e => { const f = [...(e.clipboardData?.files || [])]; if (f.length && ui.step === 'desain') addFiles(f); };
     hash();
     Promise.allSettled(FONTS.map(([f, , w]) => document.fonts.load(`${w} 40px "${f}"`))).then(boot).then(() => { doc.state.layers.forEach(l => l.type !== 'text' && fitText(l)); });
@@ -39,6 +48,9 @@ export default function App() {
     return () => { removeEventListener('jersey-saved', saved); removeEventListener('popstate', hash); removeEventListener('hashchange', hash); removeEventListener('keydown', onKey); removeEventListener('paste', paste); };
   }, []);
   useEffect(() => { if (ui.ready && ui.step === 'desain') getView().sync(); }, [v]);
+  const Page = SITE[ui.step];
+  if (Page) return <Page key={ui.step} />;
+  if (ui.step === 'admin') return <Suspense fallback={null}><Admin /></Suspense>;
   if (!ui.ready) return <p className="loading">Menyiapkan jersey…</p>;
   return <div className={'shell ' + ui.step}>
     <Header />

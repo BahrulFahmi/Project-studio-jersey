@@ -11,7 +11,7 @@ export const fitCollar = (key, c) => { const ok = collarsFor(key); return ok.inc
 export const rawKey = (key, collar) => `${key}-${COLLARS[collar].neck}`;
 export async function loadModel(key, collar) { const id = rawKey(key, collar); if (!RAW[id]) RAW[id] = (await files[`./models/${id}.json`]()).default; return RAW[id]; }
 export const SIZES = ['S', 'M', 'L', 'XL', 'XXL', '3XL'];
-const grade = s => { const k = SIZES.indexOf(s) - 1; return [1 + k * .037, 1 + k * .028]; }; // the base pattern is size M
+export const grade = s => { const k = SIZES.indexOf(s) - 1; return [1 + k * .037, 1 + k * .028]; }; // the base pattern is size M
 const PIECE_NAME = { front: 'Depan', back: 'Belakang', sleeveR: 'Lengan kanan', sleeveL: 'Lengan kiri', ribF: 'Kerah depan', ribB: 'Kerah belakang', stand: 'Kaki kerah', leaf: 'Daun kerah', waist: 'Rib pinggang', cuffR: 'Rib manset kanan', cuffL: 'Rib manset kiri', hoodR: 'Tudung kanan', hoodL: 'Tudung kiri' };
 export const PIECES = Object.keys(PIECE_NAME);
 export const livePieces = () => Object.keys(layout().at);

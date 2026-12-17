@@ -31,7 +31,7 @@ export default function Header() {
   const load = async e => { const f = e.target.files[0]; pick.current.value = ''; if (f) try { await open(JSON.parse(await f.text())); setUi({ project: null }); toast('Proyek dibuka.'); } catch { toast('File proyek tidak dikenali.'); } };
   const item = (t, note, f) => <button type="button" data-close onClick={f}><b>{t}</b><small>{note}</small></button>, design = ui.step === 'desain';
   return <header className="top">
-    <a href="#desain" className="logo"><img src="/logo.webp" alt="CHTTN Basic" width="2000" height="433" /></a>
+    <a href="#beranda" className="logo" title="Beranda"><img src="/logo.webp" alt="CHTTN Basic" width="2000" height="433" /></a>
     <h1>Jersey Studio</h1>
     <input className="title" aria-label="Nama desain" value={s.title} maxLength={60} onChange={e => { s.title = e.target.value; setUi({}); }} onBlur={() => change(x => { x.title = x.title.trim() || 'Desain tanpa nama'; })} />
     <div className="mid">{design && <><span className="code">{PRODUCTS[s.model].name} · {COLLARS[s.collar].name} · {s.size}</span><Seg label="Tampilan" options={[['pattern', 'Pola jahit'], ['both', 'Bagi dua'], ['3d', '3D']]} value={ui.view} onPick={k => setUi({ view: k })} /></>}</div>

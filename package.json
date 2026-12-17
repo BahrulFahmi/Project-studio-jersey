@@ -4,9 +4,9 @@
   "type": "module",
   "version": "2.0.0",
   "scripts": {
-    "dev": "concurrently -k -n api,web \"node --watch server/index.js 3001\" \"vite\"",
+    "dev": "concurrently -k -n api,web \"node --env-file-if-exists=.env --watch server/index.js 3001\" \"vite\"",
     "build": "vite build",
-    "start": "node server/index.js",
+    "start": "node --env-file-if-exists=.env server/index.js",
     "test": "node --test \"server/*.test.js\"",
     "bake": "node tools/bake.mjs"
   },

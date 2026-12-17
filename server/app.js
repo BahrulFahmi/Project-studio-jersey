@@ -4,6 +4,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { estimate, fabricBy } from '../client/src/pricing.js';
+import { siteStore, checkCatalog } from './site.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MODELS = ['pendek', 'panjang', 'basket', 'jaket'], COLLARS = ['o', 'v', 'silang', 'polo', 'sanghai'], SIZES = ['S', 'M', 'L', 'XL', 'XXL', '3XL'];
@@ -35,11 +37,12 @@ function limiter(max, ms) {
     a.push(now); hits.set(req.ip, a); next();
   };
 }
-export function createApp({ dataDir = path.join(here, '..', 'data', 'orders'), adminToken = process.env.ADMIN_TOKEN || '' } = {}) {
+export function createApp({ dataDir = path.join(here, '..', 'data', 'orders'), siteDir = path.join(here, '..', 'data', 'site'), adminToken = process.env.ADMIN_TOKEN || '' } = {}) {
+  const site = siteStore({ dataDir: siteDir, defaults: path.join(here, 'catalog.json') });
   const app = express(); app.disable('x-powered-by');
   app.use((_, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN' }); next(); });
   app.get('/api/health', (_, res) => res.json({ ok: true }));
-  app.get('/api/catalog', async (_, res) => res.json(JSON.parse(await fs.readFile(path.join(here, 'catalog.json'), 'utf8'))));
+  app.get('/api/catalog', async (_, res) => { res.set('Cache-Control', 'no-store'); res.json(await site.read()); });
   app.post('/api/orders', limiter(8, 10 * 60e3), express.json({ limit: '40mb' }), async (req, res) => {
     const b = req.body; if (b?.web) return res.status(400).json({ error: 'Pesanan ditolak.' });
     const bad = checkOrder(b); if (bad) return res.status(400).json({ error: bad });
@@ -48,6 +51,10 @@ export function createApp({ dataDir = path.join(here, '..', 'data', 'orders'), a
       id, at: d.toISOString(), status: 'baru', customer: { name: b.customer.name.trim(), phone: b.customer.phone, note: b.customer.note || '' }, model: s.model, collar: COLLARS.includes(s.collar) ? s.collar : null, total: s.roster.length,
       sizes: Object.fromEntries(SIZES.map(z => [z, s.roster.filter(p => p.size === z).length])), roster: s.roster.map(({ name, number, size }) => ({ name, number, size })),
     };
+    // The price is worked out here from the catalog, never taken from the browser.
+    const cat = await site.read(), fabric = fabricBy(cat, str(b.options?.fabric, 40) ? b.options.fabric : '')?.name || null;
+    const est = estimate(cat, [{ model: order.model, collar: order.collar, fabric, qty: order.sizes }], { express: b.options?.express === true });
+    order.fabric = fabric; order.express = est.expressFee > 0; order.estimate = est.priced ? { subtotal: est.subtotal, express: est.expressFee, smallOrder: est.smallFee, total: est.total } : null;
     await fs.mkdir(dir, { recursive: true });
     await Promise.all([fs.writeFile(path.join(dir, 'desain.jersey.json'), JSON.stringify(b.design)), ...['front', 'back'].map(k => fs.writeFile(path.join(dir, `mockup-${k}.png`), png(b.mockups[k])))]);
     await fs.writeFile(path.join(dir, 'pesanan.json'), JSON.stringify(order, null, 2));
@@ -68,12 +75,23 @@ export function createApp({ dataDir = path.join(here, '..', 'data', 'orders'), a
     if (!/^JS-\d{6}-[0-9A-F]{6}$/.test(id) || !['pesanan.json', 'desain.jersey.json', 'mockup-front.png', 'mockup-back.png'].includes(file)) return res.status(404).json({ error: 'Tidak ada.' });
     res.sendFile(file, { root: path.resolve(dataDir, id) }, e => { if (e && !res.headersSent) res.status(404).json({ error: 'Tidak ada.' }); });
   });
+  app.get('/api/admin/check', admin, (_, res) => res.json({ ok: true }));
+  // The admin page saves the whole catalog at once; it is checked field by field before it is written.
+  app.put('/api/admin/catalog', admin, express.json({ limit: '1mb' }), async (req, res) => {
+    const [bad, clean] = checkCatalog(req.body); if (bad) return res.status(400).json({ error: bad });
+    await site.write(clean); res.json(clean);
+  });
+  app.post('/api/admin/media', admin, express.raw({ type: () => true, limit: '10mb' }), async (req, res) => {
+    const url = await site.save(req.body); if (!url) return res.status(400).json({ error: 'Pakai foto JPG, PNG, atau WebP.' });
+    res.status(201).json({ url });
+  });
   app.use('/api', (_, res) => res.status(404).json({ error: 'Tidak ada.' }));
+  app.use('/media', express.static(site.media, { maxAge: '30d', immutable: true, fallthrough: false }));
   app.use(express.static(path.join(here, '..', 'dist')));
   app.get('/', (_, res) => res.status(503).send('Jalankan "npm run build" dulu.'));
   app.use((e, _req, res, _next) => {
-    const big = e.type === 'entity.too.large'; if (!big && e.type !== 'entity.parse.failed') console.error(e);
-    res.status(big ? 413 : e.status || 500).json({ error: big ? 'Desain terlalu besar. Kecilkan ukuran file gambar.' : 'Terjadi kesalahan di server.' });
+    const big = e.type === 'entity.too.large'; if (!big && e.type !== 'entity.parse.failed' && e.status !== 404) console.error(e);
+    res.status(big ? 413 : e.status || 500).json({ error: big ? 'File terlalu besar. Kecilkan ukurannya dulu.' : e.status === 404 ? 'Tidak ada.' : 'Terjadi kesalahan di server.' });
   });
   return app;
 }

@@ -30,7 +30,7 @@ export function fresh(empty = false) {
 }
 
 let version = 0, undo = [], redo = [], saved = ''; const subs = new Set();
-export const ui = { sel: null, side: 'front', target: null, focus: null, view: innerWidth <= 820 ? '3d' : 'both', step: 'desain', tab: 'design', tool: 'select', inside: false, marks: true, ready: false, toast: '', dialog: null, project: null };
+export const ui = { sel: null, side: 'front', target: null, focus: null, view: innerWidth <= 820 ? '3d' : 'both', step: (h => h === 'login' ? 'admin' : /^(desain|pesanan|admin|produk|harga|kontak)$/.test(h) ? h : 'beranda')(location.hash.slice(1).split('/')[0]), tab: 'design', tool: 'select', inside: false, marks: true, ready: false, toast: '', dialog: null, project: null };
 const emit = () => { version++; subs.forEach(f => f()); };
 export const subscribe = f => { subs.add(f); return () => subs.delete(f); };
 export const useStudio = () => useSyncExternalStore(subscribe, () => version);

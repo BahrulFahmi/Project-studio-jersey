@@ -4,6 +4,7 @@ import { SIZES } from '../engine/sheet.js';
 import { getView } from '../engine/view3d.js';
 import { buildZip, download, slug, toBlob } from '../engine/exporter.js';
 import { Panel, Field, Btn, Chips } from '../ui.jsx';
+import { loadCatalog, estimate, fabricsOf } from '../pricing.js';
 
 const rp = n => 'Rp' + n.toLocaleString('id-ID');
 const clean = {
@@ -66,8 +67,10 @@ function Files() {
 }
 
 function Send() {
-  const s = S(), n = s.roster.length, [f, setF] = useState({ name: '', phone: '', note: '', web: '' }), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [done, setDone] = useState(null), [price, setPrice] = useState(null);
-  useEffect(() => { fetch('/api/catalog').then(r => r.json()).then(c => setPrice(c.products?.[s.model]?.price ?? null)).catch(() => {}); }, [s.model]);
+  const s = S(), n = s.roster.length, [f, setF] = useState({ name: '', phone: '', note: '', web: '' }), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [done, setDone] = useState(null), [cat, setCat] = useState(null), [opt, setOpt] = useState({ fabric: '', express: false });
+  useEffect(() => { loadCatalog().then(c => { setCat(c); setOpt(o => ({ ...o, fabric: o.fabric || fabricsOf(c)[0]?.name || '' })); }).catch(() => {}); }, []);
+  const qty = Object.fromEntries(SIZES.map(z => [z, s.roster.filter(p => p.size === z).length]));
+  const est = cat && estimate(cat, [{ model: s.model, collar: s.collar, fabric: opt.fabric, qty }], { express: opt.express });
   const set = k => e => setF({ ...f, [k]: e.target.value });
   const submit = async e => {
     e.preventDefault(); setErr('');
@@ -76,7 +79,7 @@ function Send() {
     const phone = f.phone.replace(/[^\d+]/g, ''); if (!/^(\+?62|0)8\d{7,12}$/.test(phone)) return setErr('Nomor WhatsApp tidak valid. Contoh: 081234567890.');
     setBusy(true);
     try {
-      const [a, b] = await snap(), body = { customer: { name: f.name.trim(), phone, note: f.note.trim() }, web: f.web, design: bundle(), mockups: { front: await dataUrl(a[1]), back: await dataUrl(b[1]) } };
+      const [a, b] = await snap(), body = { customer: { name: f.name.trim(), phone, note: f.note.trim() }, web: f.web, options: { fabric: opt.fabric, express: !!(opt.express && est?.canExpress) }, design: bundle(), mockups: { front: await dataUrl(a[1]), back: await dataUrl(b[1]) } };
       const r = await fetch('/api/orders', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'Server tidak menjawab. Coba lagi.'); setDone(j.id);
     } catch (x) { setErr(x instanceof TypeError ? 'Server tidak terhubung. Coba lagi.' : x.message); }
@@ -84,7 +87,10 @@ function Send() {
   };
   if (done) return <Panel title="Pesanan terkirim"><p className="big">{done}</p><p className="note">Simpan nomor pesanan ini. Admin akan menghubungi lewat WhatsApp untuk konfirmasi harga dan DP.</p><Btn kind="wide" onClick={() => setDone(null)}>Kirim pesanan lain</Btn></Panel>;
   return <Panel title="Kirim pesanan"><form onSubmit={submit} noValidate>
-    <div className="est"><span>Estimasi harga</span><b>{price ? (n ? `${n} × ${rp(price)} = ${rp(n * price)}` : 'Isi daftar pemain') : 'Dikonfirmasi admin'}</b></div>
+    {cat && <><Field label="Bahan"><select value={opt.fabric} onChange={e => setOpt({ ...opt, fabric: e.target.value })}>{cat.fabricGroups.map(g => <optgroup key={g.name} label={`${g.name} · ${g.days}`}>{g.fabrics.map(([nm, a]) => <option key={nm} value={nm}>{nm}{a ? ` (+${rp(a)})` : ''}</option>)}</optgroup>)}</select></Field>
+      <label className="check"><input type="checkbox" checked={!!(opt.express && est?.canExpress)} disabled={!est?.canExpress} onChange={e => setOpt({ ...opt, express: e.target.checked })} />Express (selesai lebih cepat){est?.canExpress || !n ? '' : `, hanya bahan ${cat.fabricGroups.filter(g => g.express).map(g => g.name).join('/')}`}</label></>}
+    <div className="est"><span>Estimasi harga</span><b>{!est || !est.priced ? 'Dikonfirmasi admin' : n ? rp(est.total) : 'Isi daftar pemain'}</b></div>
+    {est?.priced && n > 0 && <p className="note">{n} pcs = {rp(est.subtotal)}{est.expressFee ? ` + Express ${rp(est.expressFee)}` : ''}{est.smallFee ? ` + pesanan kecil ${rp(est.smallFee)}` : ''}. Harga akhir dikonfirmasi admin.</p>}
     <Field label="Nama"><input autoComplete="name" value={f.name} onChange={set('name')} maxLength={80} /></Field>
     <Field label="Nomor WhatsApp"><input type="tel" autoComplete="tel" value={f.phone} onChange={set('phone')} maxLength={20} /></Field>
     <Field label="Catatan (opsional)"><textarea rows={3} value={f.note} onChange={set('note')} maxLength={1000} /></Field>
